@@ -221,8 +221,14 @@ object Updater {
         return false
     }
 
-    /** Ultima version publicada: (etiqueta sin la "v", URL de la APK). Null si no se pudo. */
-    private fun latest(): Pair<String, String>? = try {
+    /**
+     * Ultima version publicada: (etiqueta sin la "v", URL de la APK). Null si no se pudo. Primero
+     * la API de GitHub; si falla (sin conexion o, mas a menudo, por su limite de 60 consultas por
+     * hora y direccion IP sin cuenta), la pagina normal de releases, que no tiene ese limite.
+     */
+    private fun latest(): Pair<String, String>? = latestFromApi() ?: latestFromPage()
+
+    private fun latestFromApi(): Pair<String, String>? = try {
         val conn = URL(LATEST).openConnection() as HttpURLConnection
         conn.connectTimeout = 8000
         conn.readTimeout = 8000
@@ -237,6 +243,25 @@ object Updater {
             .firstOrNull { it.endsWith(".apk") }
             ?: return null
         tag to apk
+    } catch (_: Exception) {
+        null
+    }
+
+    /**
+     * github.com/.../releases/latest redirige a .../releases/tag/vX.Y.Z; la APK de cada release
+     * se publica siempre como SmartDeck.apk, asi que su direccion sale de la etiqueta.
+     */
+    private fun latestFromPage(): Pair<String, String>? = try {
+        val conn = URL("https://github.com/$REPO/releases/latest").openConnection() as HttpURLConnection
+        conn.instanceFollowRedirects = false
+        conn.connectTimeout = 8000
+        conn.readTimeout = 8000
+        conn.requestMethod = "HEAD"
+        conn.setRequestProperty("User-Agent", "SmartDeck")
+        val location = conn.getHeaderField("Location")
+        conn.disconnect()
+        val tag = location?.substringAfter("/releases/tag/", "")?.takeIf { it.isNotBlank() }
+        tag?.let { it.removePrefix("v") to "https://github.com/$REPO/releases/download/$it/SmartDeck.apk" }
     } catch (_: Exception) {
         null
     }

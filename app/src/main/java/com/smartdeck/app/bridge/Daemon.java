@@ -108,6 +108,13 @@ public final class Daemon {
         System.out.println("smartdeck bridge: uid propio " + Process.myUid() + ", app " + appUid);
         // Al terminar, se lleva consigo los procesos auxiliares (lectores de teclas y toques, raton virtual).
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            // Si se cierra en mitad de un gesto, que no quede puesta la guarda de arranques.
+            if (guardInstalled) {
+                try {
+                    setController(null);
+                } catch (Throwable ignored) {
+                }
+            }
             for (java.lang.Process c : CHILDREN) {
                 try {
                     c.destroyForcibly();
@@ -1152,6 +1159,7 @@ public final class Daemon {
         }
         refreshFocus(0);
         refreshFocus(700); // tras una transicion (abrir o cerrar algo) el foco tarda un poco en asentarse
+        if (guardAllowed == null) gestureWorker.execute(Daemon::checkGuardAllowed);
         return monitorOk ? "ok" : "ok sin monitor";
     }
 
@@ -1322,7 +1330,11 @@ public final class Daemon {
                         gTracking = false;
                         return;
                     }
+                    // Primero la guarda (que ninguna app arranque), despues quitar el toque: si el
+                    // launcher abre algo al recibir la cancelacion, ya no puede.
+                    guardStarts(5000);
                     if (!pilfer()) {
+                        guardStarts(0);
                         gTracking = false;
                         return;
                     }
@@ -1338,16 +1350,134 @@ public final class Daemon {
                     float x = ev.getX(), y = ev.getY();
                     if (Math.abs(y - gy0) >= gHeight * RELEASE_FRACTION && dt <= 600) send(x, y, dt);
                 }
+                // El launcher abre la app al soltar (o justo despues): la guarda dura un poco mas.
+                if (gStolen) guardStarts(GUARD_AFTER_UP_MS);
                 gTracking = false;
                 if (homeShown) refreshFocus(500);
                 return;
             }
             case android.view.MotionEvent.ACTION_CANCEL:
+                if (gStolen) guardStarts(GUARD_AFTER_UP_MS);
                 gTracking = false;
                 if (homeShown) refreshFocus(500);
                 return;
             default:
         }
+    }
+
+    // ------------------------------------------------------------------ guarda de arranques
+
+    /*
+     * Quitar el toque basta para los iconos sueltos, pero algunos elementos del launcher (los
+     * iconos visibles de una carpeta grande, por ejemplo) abren su app por otra via, aunque
+     * reciban la cancelacion. Para que ningun clic se cuele, mientras dura el gesto de la Lupa (y
+     * un momento despues de soltar) el puente le dice a Android que no arranque ninguna app:
+     * IActivityController, lo mismo que usa "am monitor". Se quita en cuanto acaba la ventana.
+     * Si el sistema ya tuviera otro vigilante de arranques puesto, no se toca (se pisaria).
+     */
+
+    private static final String CONTROLLER = "android.app.IActivityController";
+    private static final long GUARD_AFTER_UP_MS = 700;
+    private static volatile long guardUntil;
+    private static volatile boolean guardInstalled;
+    /** null = aun no se sabe si se puede usar; se mira una vez (ver guardAllowed). */
+    private static volatile Boolean guardAllowed;
+    private static Object guardProxy;
+
+    private static final Binder GUARD = new Binder() {
+        @Override
+        protected boolean onTransact(int code, Parcel data, Parcel reply, int flags) throws android.os.RemoteException {
+            if (code == INTERFACE_TRANSACTION) {
+                if (reply != null) reply.writeString(CONTROLLER);
+                return true;
+            }
+            int m = code - FIRST_CALL_TRANSACTION;
+            if (m < 0 || m > 5) return super.onTransact(code, data, reply, flags);
+            data.enforceInterface(CONTROLLER);
+            // Orden del AIDL: activityStarting, activityResuming, appCrashed,
+            // appEarlyNotResponding, appNotResponding, systemNotResponding.
+            boolean allow = true;
+            int value = m == 5 ? -1 : 0; // -1 / 0: que el sistema siga como siempre
+            if (m == 0) {
+                if (data.readInt() != 0) android.content.Intent.CREATOR.createFromParcel(data);
+                String pkg = data.readString();
+                boolean block = android.os.SystemClock.uptimeMillis() < guardUntil && !"com.smartdeck.app".equals(pkg);
+                if (block) System.out.println("smartdeck bridge: gesto de la Lupa: no se deja arrancar " + pkg);
+                allow = !block;
+            }
+            if (reply != null) {
+                reply.writeNoException();
+                reply.writeInt(m <= 2 ? (allow ? 1 : 0) : value);
+            }
+            return true;
+        }
+    };
+
+    /** Bloquea los arranques de apps durante [ms] desde ahora (0 = quitar la guarda ya). */
+    private static void guardStarts(long ms) {
+        if (!guardAllowed()) return;
+        long now = android.os.SystemClock.uptimeMillis();
+        guardUntil = ms <= 0 ? 0 : now + ms;
+        try {
+            if (ms > 0 && !guardInstalled) {
+                setController(guardProxy());
+                guardInstalled = true;
+            }
+        } catch (Throwable e) {
+            System.out.println("smartdeck bridge: guarda de arranques: " + e);
+            guardAllowed = false;
+            return;
+        }
+        final long until = guardUntil;
+        gestureWorker.schedule(() -> {
+            // Solo la quita la ultima programacion: si otro gesto la alargo, sigue.
+            if (guardUntil != until || !guardInstalled) return;
+            try {
+                setController(null);
+            } catch (Throwable ignored) {
+            }
+            guardInstalled = false;
+        }, Math.max(ms, 0) + 50, TimeUnit.MILLISECONDS);
+    }
+
+    private static Object guardProxy() throws Exception {
+        if (guardProxy == null) {
+            guardProxy = Class.forName(CONTROLLER + "$Stub").getMethod("asInterface", IBinder.class).invoke(null, GUARD);
+        }
+        return guardProxy;
+    }
+
+    private static void setController(Object controller) throws Exception {
+        Class<?> sm = Class.forName("android.os.ServiceManager");
+        IBinder amBinder = (IBinder) sm.getMethod("getService", String.class).invoke(null, "activity");
+        Object am = Class.forName("android.app.IActivityManager$Stub").getMethod("asInterface", IBinder.class).invoke(null, amBinder);
+        Class<?> type = Class.forName(CONTROLLER);
+        am.getClass().getMethod("setActivityController", type, boolean.class).invoke(am, controller, false);
+    }
+
+    /**
+     * La guarda solo se usa si nadie mas vigila los arranques (mController=null en el volcado
+     * del gestor de actividades). Se mira una vez, fuera del hilo del monitor (ver gestureConfig);
+     * mientras no se sepa, no se usa.
+     */
+    private static boolean guardAllowed() {
+        Boolean ok = guardAllowed;
+        return ok != null && ok;
+    }
+
+    private static void checkGuardAllowed() {
+        if (guardAllowed != null) return;
+        String dump = dumpService("activity", 5000, "processes");
+        int i = dump.indexOf("mController=");
+        if (i < 0) {
+            dump = dumpService("activity", 8000);
+            i = dump.indexOf("mController=");
+        }
+        int end = i < 0 ? -1 : dump.indexOf('\n', i);
+        String line = i < 0 ? "" : dump.substring(i, end < 0 ? dump.length() : end);
+        boolean free = i < 0 || line.startsWith("mController=null");
+        guardAllowed = free;
+        System.out.println("smartdeck bridge: guarda de arranques " + (free ? "disponible" : "desactivada (" + line.trim() + ")"));
     }
 
     /** Quita el toque en curso a las ventanas (el launcher recibe una cancelacion). */
