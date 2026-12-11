@@ -321,4 +321,6 @@
     <string name="resume_desktop_sum">Ahora está duplicando la tablet</string>
     <string name="hosted_overlays">Barra y marcos siempre visibles</string>
     <string name="hosted_overlays_sum">Los pone el puente, para que no desaparezcan cuando una app (Ajustes, el instalador…) oculta las capas flotantes. Apágalo si la barra no se ve o no responde</string>
+    <string name="all_resizable">Todas las apps en ventana</string>
+    <string name="all_resizable_sum">Abre en ventana también las apps que no lo admiten (ajuste de desarrollador «forzar actividades redimensionables» mientras haya escritorio). Si una app se ve mal, apágalo y vuelve a abrirla.</string>
 </resources>

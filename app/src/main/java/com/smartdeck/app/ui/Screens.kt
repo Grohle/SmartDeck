@@ -135,6 +135,12 @@ fun DeckScreen(onOpenSettings: () -> Unit = {}) {
                         title = stringResource(R.string.hosted_overlays),
                         summary = stringResource(R.string.hosted_overlays_sum),
                     )
+                    SuperSwitch(
+                        checked = remember(tick) { com.smartdeck.app.dex.DexPrefs.allResizable },
+                        onCheckedChange = { com.smartdeck.app.dex.DexPrefs.allResizable = it; Dex.resizableChanged(); tick++ },
+                        title = stringResource(R.string.all_resizable),
+                        summary = stringResource(R.string.all_resizable_sum),
+                    )
                     val sim = remember(tick) { Dex.simulated }
                     SuperSwitch(
                         checked = sim,

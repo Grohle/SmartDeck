@@ -321,4 +321,6 @@
     <string name="resume_desktop_sum">Il duplique la tablette en ce moment</string>
     <string name="hosted_overlays">Barre et cadres toujours visibles</string>
     <string name="hosted_overlays_sum">Le pont les place pour qu’ils ne disparaissent pas quand une app (Réglages, l’installateur…) masque les calques flottants. Désactivez-le si la barre ne s’affiche pas ou ne répond pas</string>
+    <string name="all_resizable">Toutes les apps en fenêtre</string>
+    <string name="all_resizable_sum">Ouvre aussi en fenêtre les apps qui ne le prennent pas en charge (option développeur « forcer le redimensionnement des activités » tant qu’un bureau est actif). Si une app s’affiche mal, désactivez-la et rouvrez l’app.</string>
 </resources>

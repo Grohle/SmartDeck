@@ -321,4 +321,6 @@
     <string name="resume_desktop_sum">It is mirroring the tablet now</string>
     <string name="hosted_overlays">Taskbar and frames always visible</string>
     <string name="hosted_overlays_sum">The bridge places them so they do not vanish when an app (Settings, the installer…) hides floating overlays. Turn it off if the taskbar does not show or respond</string>
+    <string name="all_resizable">All apps in windows</string>
+    <string name="all_resizable_sum">Also opens apps that do not support it in a window (developer setting \"force activities to be resizable\" while a desktop is active). If an app looks wrong, turn it off and reopen the app.</string>
 </resources>

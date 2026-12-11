@@ -320,4 +320,6 @@
     <string name="resume_desktop_sum">当前正在镜像平板</string>
     <string name="hosted_overlays">任务栏和窗口框始终可见</string>
     <string name="hosted_overlays_sum">由桥接放置，这样当应用（设置、安装程序等）隐藏悬浮层时它们也不会消失。如果任务栏不显示或无响应，请关闭此项</string>
+    <string name="all_resizable">所有应用以窗口打开</string>
+    <string name="all_resizable_sum">即使应用不支持，也以窗口打开（桌面运行期间开启开发者选项“强制将活动设为可调整大小”）。如果某个应用显示异常，请关闭此项并重新打开该应用。</string>
 </resources>

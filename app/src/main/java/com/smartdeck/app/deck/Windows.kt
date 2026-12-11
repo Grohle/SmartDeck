@@ -241,9 +241,11 @@ object Windows {
     }
 
     /** Lleva una ventana a un hueco concreto de un mosaico. */
-    fun snap(ctx: Context, w: Win, layout: Layout, slot: Int) {
+    fun snap(ctx: Context, w: Win, layout: Layout, slot: Int): Rect {
         beforeMaximize.remove(w.taskId)
-        place(w, slotRect(w.display, workArea(ctx, w.display), layout.slots[slot]))
+        val target = slotRect(w.display, workArea(ctx, w.display), layout.slots[slot])
+        place(w, target)
+        return target
     }
 
     /** Lleva la ventana con el foco a un hueco concreto de un mosaico. */
@@ -254,18 +256,37 @@ object Windows {
         return layout.label
     }
 
-    /** Maximiza (ocupando el area util, sin tapar la barra) o devuelve la ventana a como estaba. */
-    fun toggleMaximize(ctx: Context, w: Win) {
+    /**
+     * Maximiza (ocupando el area util, sin tapar la barra) o devuelve la ventana a como estaba.
+     * Devuelve el rectangulo en el que queda.
+     */
+    fun toggleMaximize(ctx: Context, w: Win): Rect {
         val area = maxRect(ctx, w.display)
         val v = w.visual
-        if (isMaximized(ctx, w)) {
+        return if (isMaximized(ctx, w)) {
             val back = beforeMaximize.remove(w.taskId)
                 ?: Rect(area.left + area.width() / 6, area.top + area.height() / 8, area.right - area.width() / 6, area.bottom - area.height() / 8)
             place(w, back)
+            back
         } else {
             beforeMaximize[w.taskId] = v
             place(w, area)
+            area
         }
+    }
+
+    /** Lo que se recuerda para "restaurar tamano" al arrastrar una ventana maximizada. */
+    fun forgetMaximized(w: Win) {
+        beforeMaximize.remove(w.taskId)
+    }
+
+    /**
+     * Mueve o cambia el tamano de una ventana del monitor al momento, sin comprobar despues: es
+     * lo que se manda en cada fotograma mientras se arrastra.
+     */
+    fun moveNow(taskId: Int, r: Rect) {
+        val res = Bridge.wm("move $taskId ${r.left} ${r.top} ${r.right} ${r.bottom}")
+        if (res == null || res.startsWith("ERR")) Bridge.wm("bounds $taskId ${r.left} ${r.top} ${r.right} ${r.bottom}")
     }
 
     /** Rectangulo de una ventana maximizada: toda el area util, sin tapar la barra de tareas. */

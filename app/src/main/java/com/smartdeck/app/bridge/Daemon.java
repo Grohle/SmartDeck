@@ -359,6 +359,10 @@ public final class Daemon {
                 .addCategory(android.content.Intent.CATEGORY_LAUNCHER)
                 .setComponent(android.content.ComponentName.unflattenFromString(component))
                 .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+        return startIntent(i, display, bounds);
+    }
+
+    private static String startIntent(android.content.Intent i, int display, android.graphics.Rect bounds) throws Exception {
         android.app.ActivityOptions o = quickOptions();
         o.setLaunchDisplayId(display);
         if (bounds != null) {
@@ -518,6 +522,22 @@ public final class Daemon {
                 android.graphics.Rect r = a.length >= 7 ? new android.graphics.Rect(Integer.parseInt(a[3]),
                         Integer.parseInt(a[4]), Integer.parseInt(a[5]), Integer.parseInt(a[6])) : null;
                 return start(a[1], Integer.parseInt(a[2]), r);
+            }
+            if (a[0].equals("intent")) {
+                // intent PANT L T R B URI: cualquier intent (ficha de una app, ajustes...) ya como
+                // ventana. La URI va al final y puede llevar espacios.
+                String[] p = command.trim().split(" ", 7);
+                android.graphics.Rect r = new android.graphics.Rect(Integer.parseInt(p[2]),
+                        Integer.parseInt(p[3]), Integer.parseInt(p[4]), Integer.parseInt(p[5]));
+                android.content.Intent i = android.content.Intent.parseUri(p[6], android.content.Intent.URI_INTENT_SCHEME);
+                return startIntent(i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK), Integer.parseInt(p[1]), r);
+            }
+            if (a[0].equals("move")) {
+                // Solo mover o cambiar el tamano de una ventana que ya lo es, sin comprobaciones:
+                // es lo que se manda en cada fotograma al arrastrarla.
+                resize(atm, Integer.parseInt(a[1]), new android.graphics.Rect(Integer.parseInt(a[2]),
+                        Integer.parseInt(a[3]), Integer.parseInt(a[4]), Integer.parseInt(a[5])));
+                return "ok";
             }
             int id = Integer.parseInt(a[1]);
             Object task = null;
@@ -1933,7 +1953,14 @@ public final class Daemon {
                 if (at < 0) continue;
                 String[] t = line.substring(at).trim().split("\\s+");
                 if (t.length < 2) continue;
-                long value = Long.parseLong(t[1], 16);
+                // Algunos campos traen un nombre en vez de un numero (ABS_MT_TOOL_TYPE MT_TOOL_PALM
+                // al apoyar la palma): antes eso tiraba el lector entero y se perdian gestos.
+                long value;
+                try {
+                    value = Long.parseLong(t[1], 16);
+                } catch (NumberFormatException e) {
+                    continue;
+                }
                 switch (t[0]) {
                     case "ABS_MT_SLOT":
                         slot = (int) Math.min(value, 31);

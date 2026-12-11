@@ -20,7 +20,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -66,9 +65,22 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.drag
+import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.draw.alpha
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.unit.IntOffset
 import com.smartdeck.app.R
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -95,10 +107,60 @@ import java.util.Timer
 import kotlin.concurrent.timer
 
 private val BarColor = Color(0xE616161A)
+
+/** Instaladores y desinstaladores: son dialogos, no se convierten en ventana. */
+private val DIALOG_PACKAGES = setOf(
+    "com.google.android.packageinstaller", "com.android.packageinstaller", "com.miui.packageinstaller",
+)
+
+/** Opcion de un menu contextual. [SEPARATOR] dibuja una raya. */
+class MenuEntry(val text: String, val danger: Boolean = false, val action: () -> Unit = {}) {
+    companion object {
+        val SEPARATOR = MenuEntry("")
+    }
+}
 private val PanelColor = Color(0xF7202024)
 private val Line = Color(0x26FFFFFF)
 private val TextMain = Color(0xFFF2F2F7)
 private val TextDim = Color(0x99EBEBF5)
+
+/** Posicion absoluta en la pantalla (no la de la ventana, que puede moverse bajo el puntero). */
+private fun raw(e: PointerEvent, c: PointerInputChange): Offset =
+    e.motionEvent?.let { Offset(it.rawX, it.rawY) } ?: c.position
+
+/**
+ * Arrastre con posiciones de pantalla: el marco y el tirador se mueven con la ventana mientras
+ * se arrastran, asi que las posiciones relativas a su propia ventana no sirven.
+ */
+private suspend fun PointerInputScope.screenDrags(
+    start: (Offset) -> Unit,
+    move: (Offset) -> Unit,
+    end: () -> Unit,
+    cancel: () -> Unit,
+) = awaitEachGesture {
+    val down = awaitFirstDown(requireUnconsumed = false)
+    if (currentEvent.buttons.isSecondaryPressed) return@awaitEachGesture
+    val first = raw(currentEvent, down)
+    val slop = awaitTouchSlopOrCancellation(down.id) { c, _ -> c.consume() } ?: return@awaitEachGesture
+    start(first)
+    move(raw(currentEvent, slop))
+    val ok = drag(slop.id) { c ->
+        c.consume()
+        move(raw(currentEvent, c))
+    }
+    if (ok) end() else cancel()
+}
+
+/** Avisa cuando el raton entra o sale del elemento. */
+private fun Modifier.hover(onChange: (Boolean) -> Unit): Modifier = pointerInput(Unit) {
+    awaitPointerEventScope {
+        while (true) {
+            val event = awaitPointerEvent()
+            if (event.type == PointerEventType.Enter) onChange(true)
+            if (event.type == PointerEventType.Exit) onChange(false)
+        }
+    }
+}
 
 /** Clic secundario del raton (o del panel tactil) sobre un elemento. */
 private fun Modifier.onSecondaryClick(action: () -> Unit): Modifier = pointerInput(Unit) {
@@ -141,11 +203,25 @@ class Taskbar(private val app: Context, val display: Display) {
     private var lastDesktop = 0L
     private var lastDensity = 0
 
-    private enum class Panel { NONE, START, QUICK, CONTEXT, TRAY }
+    private enum class Panel { NONE, START, QUICK, MENU, TRAY }
 
     private val open = mutableStateOf(Panel.NONE)
     private val windows = mutableStateOf(emptyList<Win>())
-    private var contextApp: AppEntry? = null
+
+    /** Menu contextual a la vista: posicion (px de la pantalla) y opciones. */
+    private class Popup(val x: Int, val y: Int, val items: List<MenuEntry>)
+
+    private val popup = mutableStateOf<Popup?>(null)
+
+    /** Icono que se esta arrastrando (desde el menu de inicio o la barra) y por donde va. */
+    private val dragged = mutableStateOf<Pair<AppEntry, Offset>?>(null)
+    private var dragLayer: ComposeOverlay? = null
+
+    /** El menu de inicio se aparta mientras se arrastra una app desde el, para ver donde se suelta. */
+    private val startAside = mutableStateOf(false)
+
+    /** Centro (x en px) de cada icono anclado en la barra, para saber donde se suelta uno. */
+    private val pinCenters = HashMap<String, Float>()
 
     @Volatile
     var uniqueId: String? = null
@@ -250,7 +326,14 @@ class Taskbar(private val app: Context, val display: Display) {
      * escritorio, convierte en ventana lo que se abra a pantalla completa y coloca las barras de
      * titulo. Corre en un hilo aparte.
      */
-    private fun poll() {
+    private val pollLock = Any()
+
+    private fun poll() = synchronized(pollLock) { poll0() }
+
+    /** Relee las ventanas ya (tras minimizar, restaurar...), sin esperar al siguiente sondeo. */
+    private fun pollSoon() = App.io.execute { poll() }
+
+    private fun poll0() {
         val all = Windows.all() ?: return
         val here = all.filter { it.display == display.displayId }
         val mine = here.firstOrNull { it.isDesktop }
@@ -274,9 +357,14 @@ class Taskbar(private val app: Context, val display: Display) {
         }
         // Lo que se abra por otra via (un enlace, una notificacion) llega a pantalla completa:
         // se convierte en ventana una vez; si luego el usuario la quiere a pantalla completa, se respeta.
+        // Lo mismo con las que llegan como ventana flotante de HyperOS (la dibuja reducida y no
+        // casa con el marco): pasan a ventana normal donde estaban.
         for (w in apps) {
-            if (w.visible && w.mode == Win.FULLSCREEN && converted.add(w.taskId)) {
-                Windows.place(w, Windows.cascade(app, display.displayId, cascade++))
+            if (!w.visible || w.pkg in DIALOG_PACKAGES || !converted.add(w.taskId)) continue
+            when (w.mode) {
+                Win.FULLSCREEN -> Windows.place(w, Windows.cascade(app, display.displayId, cascade++))
+                Win.FREEFORM -> Windows.place(w, fitted(w.visual))
+                else -> converted.remove(w.taskId)
             }
         }
         // En una pantalla externa (o la virtual) no hay escala de HyperOS: cualquier ventana,
@@ -288,6 +376,19 @@ class Taskbar(private val app: Context, val display: Display) {
             windows.value = apps
             syncCaptions(shown)
         }
+    }
+
+    /** [r] metido en el area de trabajo, con sitio para su barra de titulo. */
+    private fun fitted(r: Rect): Rect {
+        val area = Windows.workArea(app, display.displayId)
+        val out = Rect(r)
+        if (out.width() > area.width()) out.right = out.left + area.width()
+        if (out.height() > area.height() - capPx) out.bottom = out.top + area.height() - capPx
+        if (out.top < area.top + capPx) out.offset(0, area.top + capPx - out.top)
+        if (out.bottom > area.bottom) out.offset(0, area.bottom - out.bottom)
+        if (out.left < area.left) out.offset(area.left - out.left, 0)
+        if (out.right > area.right) out.offset(area.right - out.right, 0)
+        return out
     }
 
     // ------------------------------------------------------------------ borde de retorno del raton
@@ -327,13 +428,17 @@ class Taskbar(private val app: Context, val display: Display) {
     private inner class Caption(first: Win) {
         val win = mutableStateOf(first)
         val active = mutableStateOf(false)
-        val lp = overlayParams(first.bounds.left, first.bounds.top - capPx, first.bounds.width(), capPx, "SmartDeck título")
+        val lp = overlayParams(first.visual.left, first.visual.top - capPx, first.visual.width(), capPx, "SmartDeck título")
         val overlay = ComposeOverlay(ctx).also { it.attach(lp, persistent = true) { CaptionContent(this) } }
 
         fun move(w: Win, isActive: Boolean) {
             win.value = w
             active.value = isActive
-            val b = w.bounds
+            stick(w.visual)
+        }
+
+        /** Pega la barra encima del rectangulo [b] de la ventana. */
+        fun stick(b: Rect) {
             if (lp.x != b.left || lp.y != b.top - capPx || lp.width != b.width() || lp.height != capPx) {
                 lp.x = b.left
                 lp.y = b.top - capPx
@@ -369,7 +474,7 @@ class Taskbar(private val app: Context, val display: Display) {
         val keep = HashSet<Int>()
         val above = ArrayList<Rect>()
         for ((index, w) in shown.withIndex()) {
-            val b = w.bounds
+            val b = w.visual
             val cap = Rect(b.left, b.top - capPx, b.right, b.top)
             if (above.none { Rect.intersects(it, cap) }) {
                 keep.add(w.taskId)
@@ -417,10 +522,15 @@ class Taskbar(private val app: Context, val display: Display) {
             gripParams = null
             return
         }
+        gripAt(w.visual)
+    }
+
+    /** Lleva el tirador a la esquina inferior derecha del rectangulo [r]. */
+    private fun gripAt(r: Rect) {
         val side = (18 * density).toInt()
         val inset = (5 * density).toInt()
-        val x = w.bounds.right - inset
-        val y = w.bounds.bottom - inset
+        val x = r.right - inset
+        val y = r.bottom - inset
         val lp = gripParams
         if (lp != null && grip != null) {
             if (lp.x != x || lp.y != y) {
@@ -462,21 +572,72 @@ class Taskbar(private val app: Context, val display: Display) {
         ghost = null
     }
 
+    // ------------------------------------------------------------------ mover en directo
+
+    /**
+     * Movimiento en directo de una ventana: cada fotograma del arrastre pide un rectangulo y un
+     * hilo propio lo manda al sistema (solo el ultimo pendiente: si el sistema va lento, se saltan
+     * los intermedios). Barra de titulo y tirador se recolocan justo despues, pegados a la ventana.
+     */
+    private val mover = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+        Thread(r, "smartdeck-mover").apply { isDaemon = true }
+    }
+    private val moveWant = java.util.concurrent.atomic.AtomicReference<Pair<Int, Rect>?>(null)
+    private val moveBusy = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /** [gapMs]: pausa minima entre envios (al cambiar el tamano, para no ahogar a la app). */
+    private fun liveMove(taskId: Int, r: Rect, gapMs: Long = 0) {
+        moveWant.set(taskId to Rect(r))
+        if (!moveBusy.compareAndSet(false, true)) return
+        mover.execute {
+            try {
+                while (true) {
+                    val (id, want) = moveWant.getAndSet(null) ?: break
+                    Windows.moveNow(id, want)
+                    main.post { glue(id, want) }
+                    if (gapMs > 0) Thread.sleep(gapMs)
+                }
+            } finally {
+                moveBusy.set(false)
+            }
+            // Pudo llegar otro justo al terminar.
+            moveWant.get()?.let { (id, want) -> main.post { liveMove(id, want, gapMs) } }
+        }
+    }
+
+    /** Espera a que se hayan mandado los movimientos pendientes. Fuera del hilo principal. */
+    private fun waitMover() {
+        val done = java.util.concurrent.CountDownLatch(1)
+        mover.execute { done.countDown() }
+        done.await(1, java.util.concurrent.TimeUnit.SECONDS)
+    }
+
+    /** Barra de titulo y tirador de la ventana [taskId] al rectangulo [r], ya. Hilo principal. */
+    private fun glue(taskId: Int, r: Rect) {
+        captions[taskId]?.stick(r)
+        if (gripWin?.taskId == taskId) gripAt(r)
+    }
+
+    /** Tras colocar una ventana desde un boton o menu, su marco va con ella sin esperar al sondeo. */
+    private fun placed(w: Win, r: Rect) {
+        main.post { glue(w.taskId, r) }
+        pollSoon()
+    }
+
     /** Termina un arrastre: aplica [target] (rectangulo de la app) a la ventana y suelta el bloqueo. */
     private fun finishDrag(w: Win, target: Rect?) {
         hideGhost()
         if (target == null) {
-            dragging = false
+            io {
+                waitMover()
+                main.post { dragging = false }
+            }
             return
         }
-        // La barra de titulo salta ya a su sitio; la ventana la sigue en cuanto responde el sistema.
-        captions[w.taskId]?.let { c ->
-            c.lp.x = target.left
-            c.lp.y = target.top - capPx
-            c.lp.width = target.width()
-            c.overlay.update(c.lp)
-        }
         io {
+            // Primero lo que quedaba del arrastre; despues el ajuste, con su marco ya en el sitio.
+            waitMover()
+            main.post { glue(w.taskId, target) }
             Windows.place(w, target)
             Thread.sleep(120)
             main.post { dragging = false }
@@ -506,49 +667,48 @@ class Taskbar(private val app: Context, val display: Display) {
                 .border(1.dp, Line, shape)
                 .pointerInput(Unit) {
                     detectTapGestures(
-                        onDoubleTap = { val cur = c.win.value; io { Windows.toggleMaximize(app, cur) } },
+                        onDoubleTap = { val cur = c.win.value; io { placed(cur, Windows.toggleMaximize(app, cur)) } },
                         onTap = { val cur = c.win.value; io { Windows.activate(cur) } },
                     )
                 }
                 .pointerInput(Unit) {
                     var base = Rect()
-                    var moved = Offset.Zero
                     var pointer = Offset.Zero
-                    var target: Rect? = null
-                    detectDragGestures(
-                        onDragStart = { at ->
+                    var snap: Rect? = null
+                    var who: Win? = null
+                    screenDrags(
+                        start = { at ->
                             val cur = c.win.value
+                            who = cur
                             dragging = true
-                            moved = Offset.Zero
-                            pointer = Offset(c.lp.x + at.x, c.lp.y + at.y)
-                            base = Rect(cur.bounds)
+                            pointer = at
+                            base = Rect(cur.visual)
                             if (Windows.isMaximized(app, cur)) {
                                 // Al arrastrar una ventana maximizada vuelve a un tamano normal bajo el puntero.
                                 val normal = Windows.cascade(app, display.displayId, 0)
                                 val left = (pointer.x - normal.width() / 2f).toInt()
-                                base = Rect(left, cur.bounds.top, left + normal.width(), cur.bounds.top + normal.height())
+                                base = Rect(left, cur.visual.top, left + normal.width(), cur.visual.top + normal.height())
+                                Windows.forgetMaximized(cur)
                             }
-                            target = null
+                            snap = null
                             io { Windows.activate(cur) }
                         },
-                        onDrag = { change, amount ->
-                            change.consume()
-                            moved += amount
-                            val px = pointer.x + moved.x
-                            val py = pointer.y + moved.y
+                        move = { at ->
                             val area = Windows.workArea(app, display.displayId)
                             val free = Rect(base)
-                            free.offset(moved.x.toInt(), moved.y.toInt())
+                            free.offset((at.x - pointer.x).toInt(), (at.y - pointer.y).toInt())
                             // La barra de titulo no puede salirse por arriba ni perderse bajo la barra de tareas.
                             val minTop = area.top + capPx
                             val maxTop = area.bottom - capPx
                             if (free.top < minTop) free.offset(0, minTop - free.top)
                             if (free.top > maxTop) free.offset(0, maxTop - free.top)
-                            target = snapTarget(px, py) ?: free
-                            target?.let { showGhost(it) }
+                            // La ventana va con el puntero; en un borde se ve donde se ajustaria al soltar.
+                            who?.let { liveMove(it.taskId, free) }
+                            snap = snapTarget(at.x, at.y)
+                            snap?.let { showGhost(it) } ?: hideGhost()
                         },
-                        onDragEnd = { finishDrag(c.win.value, target) },
-                        onDragCancel = { finishDrag(c.win.value, null) },
+                        end = { who?.let { finishDrag(it, snap) } ?: run { dragging = false } },
+                        cancel = { who?.let { finishDrag(it, null) } ?: run { dragging = false } },
                     )
                 },
             verticalAlignment = Alignment.CenterVertically,
@@ -564,8 +724,8 @@ class Taskbar(private val app: Context, val display: Display) {
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            CaptionButton("–") { val cur = c.win.value; io { Windows.minimize(cur) } }
-            CaptionButton("▢") { val cur = c.win.value; io { Windows.toggleMaximize(app, cur) } }
+            CaptionButton("–") { val cur = c.win.value; io { Windows.minimize(cur); pollSoon() } }
+            CaptionButton("▢") { val cur = c.win.value; io { placed(cur, Windows.toggleMaximize(app, cur)) } }
             CaptionButton("✕", danger = true) { closeWindow(c.win.value) }
             Spacer(Modifier.width(4.dp))
         }
@@ -599,31 +759,31 @@ class Taskbar(private val app: Context, val display: Display) {
         Canvas(
             Modifier.fillMaxSize().pointerInput(Unit) {
                 var base = Rect()
-                var moved = Offset.Zero
+                var pointer = Offset.Zero
                 var target: Rect? = null
                 var who: Win? = null
-                detectDragGestures(
-                    onDragStart = {
+                screenDrags(
+                    start = { at ->
                         who = gripWin
                         dragging = true
-                        moved = Offset.Zero
-                        base = Rect(who?.bounds ?: Rect())
+                        pointer = at
+                        base = Rect(who?.visual ?: Rect())
                         target = null
+                        who?.let { Windows.forgetMaximized(it) }
                     },
-                    onDrag = { change, amount ->
-                        change.consume()
-                        moved += amount
+                    move = { at ->
                         val area = Windows.workArea(app, display.displayId)
                         val minW = (360 * density).toInt()
                         val minH = (240 * density).toInt()
                         val r = Rect(base)
-                        r.right = (base.right + moved.x.toInt()).coerceIn(base.left + minW, maxOf(base.left + minW, area.right))
-                        r.bottom = (base.bottom + moved.y.toInt()).coerceIn(base.top + minH, maxOf(base.top + minH, area.bottom))
+                        r.right = (base.right + (at.x - pointer.x).toInt()).coerceIn(base.left + minW, maxOf(base.left + minW, area.right))
+                        r.bottom = (base.bottom + (at.y - pointer.y).toInt()).coerceIn(base.top + minH, maxOf(base.top + minH, area.bottom))
                         target = r
-                        showGhost(r)
+                        // El tamano cambia en directo, con un respiro entre cambios para que la app se redibuje.
+                        who?.let { liveMove(it.taskId, r, gapMs = 40) }
                     },
-                    onDragEnd = { who?.let { finishDrag(it, target) } ?: finishDrag(Win(-1, "", Rect(), 1f, 0), null) },
-                    onDragCancel = { hideGhost(); dragging = false },
+                    end = { who?.let { finishDrag(it, target) } ?: run { dragging = false } },
+                    cancel = { who?.let { finishDrag(it, null) } ?: run { dragging = false } },
                 )
             }
         ) {
@@ -687,6 +847,126 @@ class Taskbar(private val app: Context, val display: Display) {
         panel?.detach()
         panel = null
         open.value = Panel.NONE
+        popup.value = null
+        startAside.value = false
+    }
+
+    // ------------------------------------------------------------------ menus contextuales
+
+    /** Saca un menu contextual en ([x], [y]), px de la pantalla. Encima del menu abierto, si lo hay. */
+    fun showMenu(x: Int, y: Int, items: List<MenuEntry>) = main.post {
+        if (panel == null) openPanel(Panel.MENU)
+        popup.value = Popup(x, y, items)
+    }
+
+    private fun closePopup() {
+        popup.value = null
+        if (open.value == Panel.MENU) closePanel()
+    }
+
+    /** Borde de la barra que da al escritorio, en px de la pantalla. */
+    private fun barEdge(): Int {
+        if (DexPrefs.barOnTop) return barPx
+        val size = android.graphics.Point().also { @Suppress("DEPRECATION") display.getRealSize(it) }
+        return size.y - barPx
+    }
+
+    /** Posicion en la barra para un icono soltado en [x]; [moving] no cuenta (es el que se mueve). */
+    fun pinIndexAt(x: Float, moving: String? = null): Int =
+        DexPrefs.pinned().filter { it.key != moving }.count { (pinCenters[it.key] ?: Float.MAX_VALUE) < x }
+
+    /** Opciones de una app: las de su ventana si esta abierta, barra, escritorio, ficha y desinstalar. */
+    fun appMenu(e: AppEntry, onDesktop: Boolean = false): List<MenuEntry> {
+        val id = display.displayId
+        val w = windows.value.firstOrNull { it.pkg == e.pkg }
+        val out = ArrayList<MenuEntry>()
+        if (w == null) {
+            out += MenuEntry("Abrir") { launch(e) }
+            out += MenuEntry("Abrir en la tablet") { Dex.openOnTablet(e) }
+        } else {
+            out += if (w.visible) MenuEntry("Minimizar") { io { Windows.minimize(w); pollSoon() } }
+            else MenuEntry("Restaurar") { io { Windows.activate(w); pollSoon() } }
+            out += MenuEntry("Maximizar / restaurar tamaño") { io { Windows.activate(w); placed(w, Windows.toggleMaximize(app, w)) } }
+            out += MenuEntry("Ajustar a la izquierda") { io { Windows.activate(w); placed(w, Windows.snap(app, w, Layout.COLS2, 0)) } }
+            out += MenuEntry("Ajustar a la derecha") { io { Windows.activate(w); placed(w, Windows.snap(app, w, Layout.COLS2, 1)) } }
+            out += MenuEntry("Enviar a la tablet") { io { Windows.moveToDisplay(w, Display.DEFAULT_DISPLAY); pollSoon() } }
+        }
+        out += MenuEntry.SEPARATOR
+        out += if (DexPrefs.isPinned(e)) MenuEntry("Desanclar de la barra") { DexPrefs.unpin(e) }
+        else MenuEntry("Anclar a la barra") { DexPrefs.pinAt(e, Int.MAX_VALUE) }
+        out += if (DexPrefs.onDesktop(e)) MenuEntry("Quitar del escritorio") { DexPrefs.removeFromDesktop(listOf(e.key)) }
+        else MenuEntry("Añadir al escritorio") { DexPrefs.toggleDesktop(e) }
+        out += MenuEntry.SEPARATOR
+        out += MenuEntry("Información de la app") { Dex.appInfo(e.pkg, id) }
+        if (w != null) out += MenuEntry("Forzar detención") { closeWindow(w); Dex.forceStop(e.pkg) }
+        out += MenuEntry("Desinstalar", danger = true) { Dex.uninstall(e.pkg, id) }
+        if (w != null) out += MenuEntry("Cerrar", danger = true) { closeWindow(w) }
+        return out
+    }
+
+    /** Clic derecho en el fondo del escritorio. */
+    fun desktopMenu(): List<MenuEntry> {
+        val id = display.displayId
+        val size = DexPrefs.iconSize
+        return listOf(
+            MenuEntry("Ordenar iconos por nombre") { DexPrefs.arrangeDesktop(byName = true) },
+            MenuEntry("Alinear iconos") { DexPrefs.arrangeDesktop(byName = false) },
+            MenuEntry((if (size == 2) "✓  " else "     ") + "Iconos grandes") { DexPrefs.iconSize = 2 },
+            MenuEntry((if (size == 1) "✓  " else "     ") + "Iconos medianos") { DexPrefs.iconSize = 1 },
+            MenuEntry((if (size == 0) "✓  " else "     ") + "Iconos pequeños") { DexPrefs.iconSize = 0 },
+            MenuEntry(if (DexPrefs.desktopIcons) "Ocultar los iconos" else "Mostrar los iconos") {
+                DexPrefs.desktopIcons = !DexPrefs.desktopIcons
+            },
+            MenuEntry.SEPARATOR,
+            MenuEntry("Mosaico automático") { Actions.tile(app, null, id) },
+            MenuEntry("Mostrar el escritorio") { io { Windows.showDesktop(id); pollSoon() } },
+            MenuEntry.SEPARATOR,
+            MenuEntry("Cambiar de fondo") { DexPrefs.wallpaper = (DexPrefs.wallpaper + 1).mod(Wallpapers.presets.size) },
+            MenuEntry("Ajustes de SmartDeck (en la tablet)") {
+                app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            },
+        )
+    }
+
+    // ------------------------------------------------------------------ arrastrar apps
+
+    private fun dragShow(e: AppEntry, at: Offset) {
+        dragged.value = e to at
+        if (dragLayer != null) return
+        val lp = overlayParams(
+            0, 0, WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
+            "SmartDeck arrastre", touchable = false,
+        )
+        // Fija como la barra y despues de ella: asi el icono se ve tambien al pasar por encima.
+        dragLayer = ComposeOverlay(ctx).also { it.attach(lp, persistent = true) { DragContent() } }
+    }
+
+    private fun dragHide() {
+        dragLayer?.detach()
+        dragLayer = null
+        dragged.value = null
+    }
+
+    @Composable
+    private fun DragContent() {
+        val (e, at) = dragged.value ?: return
+        val side = 52.dp
+        val bmp = remember(e.key) { Apps.icon(e) }
+        Box(
+            Modifier.offset { IntOffset((at.x - side.toPx() / 2).toInt(), (at.y - side.toPx() / 2).toInt()) }
+                .size(side).alpha(0.85f),
+        ) { if (bmp != null) Image(bmp, null, Modifier.fillMaxSize()) }
+    }
+
+    /**
+     * Suelta una app arrastrada en ([x], [y]) de la pantalla: sobre la barra se ancla en ese sitio
+     * (o cambia de sitio si ya estaba); en el escritorio se pone en la celda de debajo.
+     */
+    private fun dropApp(e: AppEntry, x: Float, y: Float) {
+        val edge = barEdge()
+        val onBar = if (DexPrefs.barOnTop) y < edge else y > edge
+        if (onBar) DexPrefs.pinAt(e, pinIndexAt(x, moving = e.key))
+        else Dex.addToDesktopAt(listOf(e.key), display.displayId, x, y)
     }
 
     private fun toggle(kind: Panel) {
@@ -849,19 +1129,27 @@ class Taskbar(private val app: Context, val display: Display) {
         ) { content() }
     }
 
-    @OptIn(ExperimentalFoundationApi::class)
     @Composable
     private fun BarApp(e: AppEntry, w: Win?) {
-        val menu = {
-            contextApp = e
-            openPanel(Panel.CONTEXT)
-        }
         val active = w != null && w.visible && w.focused
+        var hover by remember { mutableStateOf(false) }
+        val pinned = DexPrefs.isPinned(e)
         Column(
             Modifier.padding(horizontal = 3.dp).clip(RoundedCornerShape(10.dp))
-                .background(if (active) Color(0x24FFFFFF) else Color.Transparent)
-                .onSecondaryClick(menu)
-                .combinedClickable(onClick = { activate(e) }, onLongClick = menu)
+                .background(if (active) Color(0x24FFFFFF) else if (hover) Color(0x14FFFFFF) else Color.Transparent)
+                .onGloballyPositioned { if (pinned) pinCenters[e.key] = it.boundsInWindow().center.x }
+                .hover { hover = it }
+                .appGestures(
+                    onClick = { activate(e) },
+                    // El menu sale pegado a la barra, del lado del escritorio.
+                    onMenu = { p -> showMenu(p.x.toInt(), barEdge(), appMenu(e)) },
+                    drag = DragCallbacks(
+                        start = { p -> dragShow(e, Offset(p.x, p.y + barTop())) },
+                        move = { p -> dragged.value = e to Offset(p.x, p.y + barTop()) },
+                        end = { p -> dragHide(); dropApp(e, p.x, p.y + barTop()) },
+                        cancel = { dragHide() },
+                    ),
+                )
                 .padding(horizontal = 6.dp, vertical = 3.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -877,6 +1165,9 @@ class Taskbar(private val app: Context, val display: Display) {
         }
     }
 
+    /** Lado de arriba de la ventana de la barra, en px de la pantalla. */
+    private fun barTop(): Int = if (DexPrefs.barOnTop) 0 else barEdge()
+
     // ------------------------------------------------------------------ menus
 
     @Composable
@@ -887,23 +1178,64 @@ class Taskbar(private val app: Context, val display: Display) {
             Panel.QUICK, Panel.TRAY -> if (top) Alignment.TopEnd else Alignment.BottomEnd
             else -> if (top) Alignment.TopStart else Alignment.BottomStart
         }
-        Box(
-            Modifier.fillMaxSize()
-                .clickable(remember { MutableInteractionSource() }, indication = null) { closePanel() }
-                .padding(PaddingValues(start = 10.dp, end = 10.dp, top = if (top) edgePad else 10.dp, bottom = if (top) 10.dp else edgePad)),
-            contentAlignment = alignment,
-        ) {
-            val shape = RoundedCornerShape(20.dp)
-            val frame = Modifier.clip(shape).background(PanelColor).border(1.dp, Line, shape)
-                .clickable(remember { MutableInteractionSource() }, indication = null) {}
-            when (kind) {
-                Panel.START -> StartMenu(frame)
-                Panel.QUICK -> QuickPanel(frame)
-                Panel.TRAY -> TrayPanel(frame, app, accent) { text ->
-                    main.post { android.widget.Toast.makeText(ctx, text, android.widget.Toast.LENGTH_LONG).show() }
+        Box(Modifier.fillMaxSize()) {
+            Box(
+                Modifier.fillMaxSize()
+                    .clickable(remember { MutableInteractionSource() }, indication = null) { closePanel() }
+                    .padding(PaddingValues(start = 10.dp, end = 10.dp, top = if (top) edgePad else 10.dp, bottom = if (top) 10.dp else edgePad)),
+                contentAlignment = alignment,
+            ) {
+                val shape = RoundedCornerShape(20.dp)
+                val frame = Modifier.clip(shape).background(PanelColor).border(1.dp, Line, shape)
+                    .clickable(remember { MutableInteractionSource() }, indication = null) {}
+                when (kind) {
+                    Panel.START -> StartMenu(frame.alpha(if (startAside.value) 0f else 1f))
+                    Panel.QUICK -> QuickPanel(frame)
+                    Panel.TRAY -> TrayPanel(frame, app, accent) { text ->
+                        main.post { android.widget.Toast.makeText(ctx, text, android.widget.Toast.LENGTH_LONG).show() }
+                    }
+                    Panel.MENU, Panel.NONE -> {}
                 }
-                Panel.CONTEXT -> ContextMenu(frame)
-                Panel.NONE -> {}
+            }
+            popup.value?.let { pop ->
+                // Cualquier pulsacion fuera del menu lo cierra.
+                Box(
+                    Modifier.fillMaxSize().pointerInput(pop) {
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false).consume()
+                            closePopup()
+                        }
+                    }
+                )
+                PopupAt(pop.x, pop.y) {
+                    val shape = RoundedCornerShape(12.dp)
+                    Column(
+                        Modifier.width(260.dp).clip(shape).background(PanelColor).border(1.dp, Line, shape)
+                            .clickable(remember { MutableInteractionSource() }, indication = null) {}
+                            .padding(6.dp)
+                    ) {
+                        for (item in pop.items) {
+                            if (item === MenuEntry.SEPARATOR) {
+                                Box(Modifier.padding(vertical = 4.dp, horizontal = 8.dp).fillMaxWidth().height(1.dp).background(Line))
+                            } else {
+                                MenuItem(item.text, item.danger, item.action)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /** Coloca [content] con su esquina en ([x], [y]); si no cabe, hacia el otro lado. */
+    @Composable
+    private fun PopupAt(x: Int, y: Int, content: @Composable () -> Unit) {
+        Layout(content, Modifier.fillMaxSize()) { measurables, c ->
+            val p = measurables.first().measure(c.copy(minWidth = 0, minHeight = 0))
+            layout(c.maxWidth, c.maxHeight) {
+                val px = if (x + p.width > c.maxWidth) maxOf(0, x - p.width) else x
+                val py = if (y + p.height > c.maxHeight) maxOf(0, y - p.height) else y
+                p.place(px, py)
             }
         }
     }
@@ -952,15 +1284,27 @@ class Taskbar(private val app: Context, val display: Display) {
             Spacer(Modifier.height(12.dp))
             LazyVerticalGrid(
                 columns = GridCells.Fixed(5),
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxWidth().weight(1f),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 items(shown.size) { i ->
                     val e = shown[i]
-                    val pinned = prefs.let { DexPrefs.isPinned(e) }
-                    val onDesk = prefs.let { DexPrefs.onDesktop(e) }
+                    var hover by remember { mutableStateOf(false) }
                     Column(
-                        Modifier.clip(RoundedCornerShape(14.dp)).clickable { launch(e) }.padding(vertical = 8.dp, horizontal = 4.dp),
+                        Modifier.clip(RoundedCornerShape(14.dp))
+                            .background(if (hover) Color(0x1FFFFFFF) else Color.Transparent)
+                            .hover { hover = it }
+                            .appGestures(
+                                onClick = { launch(e) },
+                                onMenu = { p -> showMenu(p.x.toInt(), p.y.toInt(), appMenu(e)) },
+                                drag = DragCallbacks(
+                                    start = { p -> startAside.value = true; dragShow(e, p) },
+                                    move = { p -> dragged.value = e to p },
+                                    end = { p -> dragHide(); closePanel(); dropApp(e, p.x, p.y) },
+                                    cancel = { dragHide(); startAside.value = false },
+                                ),
+                            )
+                            .padding(vertical = 10.dp, horizontal = 4.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         val bmp = remember(e.key) { Apps.icon(e) }
@@ -970,33 +1314,32 @@ class Taskbar(private val app: Context, val display: Display) {
                             e.label, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             style = TextStyle(color = TextMain, fontSize = 12.sp, textAlign = TextAlign.Center),
                         )
-                        Row {
-                            Tiny(if (pinned) "En barra ✓" else "Barra", pinned) { DexPrefs.togglePin(e) }
-                            Tiny(if (onDesk) "Escritorio ✓" else "Escritorio", onDesk) { DexPrefs.toggleDesktop(e) }
-                        }
+                        // Marcas discretas: anclada en la barra o puesta en el escritorio.
+                        val marks = (if (prefs >= 0 && DexPrefs.isPinned(e)) "Barra " else "") + (if (DexPrefs.onDesktop(e)) "Escritorio" else "")
+                        BasicText(marks.trim(), style = TextStyle(color = accent, fontSize = 10.sp))
                     }
                 }
             }
+            BasicText(
+                "Clic derecho o mantener pulsado: opciones. Arrastra una app al escritorio o a la barra.",
+                Modifier.fillMaxWidth().padding(top = 8.dp),
+                style = TextStyle(color = TextDim, fontSize = 11.sp, textAlign = TextAlign.Center),
+            )
         }
     }
 
     @Composable
-    private fun Tiny(text: String, on: Boolean, onClick: () -> Unit) {
-        BasicText(
-            text,
-            Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onClick).padding(horizontal = 4.dp, vertical = 2.dp),
-            style = TextStyle(color = if (on) accent else TextDim, fontSize = 10.sp),
-        )
-    }
-
-    @Composable
     private fun MenuItem(text: String, danger: Boolean = false, onClick: () -> Unit) {
+        var hover by remember { mutableStateOf(false) }
         BasicText(
             text,
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(9.dp)).clickable {
-                closePanel()
-                onClick()
-            }.padding(horizontal = 12.dp, vertical = 9.dp),
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(9.dp))
+                .background(if (hover) Color(0x1FFFFFFF) else Color.Transparent)
+                .hover { hover = it }
+                .clickable {
+                    closePanel()
+                    onClick()
+                }.padding(horizontal = 12.dp, vertical = 9.dp),
             style = TextStyle(color = if (danger) Color(0xFFFF6B60) else TextMain, fontSize = 14.sp),
         )
     }
@@ -1007,28 +1350,6 @@ class Taskbar(private val app: Context, val display: Display) {
             text, Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
             style = TextStyle(color = TextDim, fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
         )
-    }
-
-    /** Menu del icono de una app en la barra (clic derecho o pulsacion larga). */
-    @Composable
-    private fun ContextMenu(frame: Modifier) {
-        val e = contextApp ?: return
-        val w = windows.value.firstOrNull { it.pkg == e.pkg }
-        Column(frame.width(260.dp).padding(8.dp)) {
-            MenuTitle(e.label)
-            if (w == null) {
-                MenuItem("Abrir") { launch(e) }
-            } else {
-                if (w.visible) MenuItem("Minimizar") { io { Windows.minimize(w) } }
-                else MenuItem("Restaurar") { io { Windows.activate(w) } }
-                MenuItem("Maximizar / restaurar tamaño") { io { Windows.activate(w); Windows.toggleMaximize(app, w) } }
-                MenuItem("Ajustar a la izquierda") { io { Windows.activate(w); Windows.snap(app, w, Layout.COLS2, 0) } }
-                MenuItem("Ajustar a la derecha") { io { Windows.activate(w); Windows.snap(app, w, Layout.COLS2, 1) } }
-                MenuItem("Enviar a la tablet") { io { Windows.moveToDisplay(w, Display.DEFAULT_DISPLAY) } }
-            }
-            MenuItem(if (DexPrefs.isPinned(e)) "Desanclar de la barra" else "Anclar a la barra") { DexPrefs.togglePin(e) }
-            if (w != null) MenuItem("Cerrar", danger = true) { closeWindow(w) }
-        }
     }
 
     /** Panel rapido: mosaicos, escritorio, raton, panel tactil y ajustes. */

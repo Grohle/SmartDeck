@@ -113,6 +113,70 @@ object DexPrefs {
     fun desktop(): List<AppEntry> = keys("dexDesktop").mapNotNull { Apps.byKey(it) }
     fun onDesktop(e: AppEntry) = e.key in keys("dexDesktop")
     fun toggleDesktop(e: AppEntry) = toggle("dexDesktop", e.key)
+
+    /** Ancla [e] en la posicion [index] de la barra (o la mueve ahi si ya estaba anclada). */
+    fun pinAt(e: AppEntry, index: Int) = change {
+        // Sin anclajes guardados la barra muestra las mas usadas: se guardan tal cual antes de tocarlas.
+        val list = pinned().map { it.key }.toMutableList()
+        list.remove(e.key)
+        list.add(index.coerceIn(0, list.size), e.key)
+        p.edit().putString("dexPinned", list.joinToString("\n")).apply()
+    }
+
+    fun unpin(e: AppEntry) = change {
+        val list = pinned().map { it.key }.toMutableList()
+        list.remove(e.key)
+        // Una lista vacia volveria a mostrar las mas usadas: se deja un hueco que no casa con ninguna app.
+        p.edit().putString("dexPinned", list.joinToString("\n").ifEmpty { "-" }).apply()
+    }
+
+    /** Celda (columna, fila) de cada icono del escritorio que el usuario coloco a mano. */
+    fun desktopCells(): Map<String, Pair<Int, Int>> = keys("dexDesktopPos").mapNotNull { line ->
+        val k = line.substringBeforeLast('=', "")
+        val v = line.substringAfterLast('=').split(',').mapNotNull { it.toIntOrNull() }
+        if (k.isEmpty() || v.size != 2) null else k to (v[0] to v[1])
+    }.toMap()
+
+    private fun saveCells(cells: Map<String, Pair<Int, Int>>) =
+        p.edit().putString("dexDesktopPos", cells.entries.joinToString("\n") { "${it.key}=${it.value.first},${it.value.second}" }).apply()
+
+    /** Coloca iconos en celdas concretas; los demas se quedan donde estaban. */
+    fun placeOnDesktop(cells: Map<String, Pair<Int, Int>>) = change {
+        val list = keys("dexDesktop").toMutableList()
+        for (k in cells.keys) if (k !in list) list.add(k)
+        p.edit().putString("dexDesktop", list.joinToString("\n")).apply()
+        saveCells(desktopCells() + cells)
+    }
+
+    fun removeFromDesktop(gone: Collection<String>) = change {
+        val list = keys("dexDesktop").filter { it !in gone }
+        p.edit().putString("dexDesktop", list.joinToString("\n")).apply()
+        saveCells(desktopCells() - gone.toSet())
+    }
+
+    /** Recoloca los iconos en columnas desde la esquina; [byName] los ordena antes por nombre. */
+    fun arrangeDesktop(byName: Boolean) = change {
+        if (byName) {
+            val sorted = desktop().sortedBy { it.norm }.map { it.key }
+            val rest = keys("dexDesktop").filter { k -> sorted.none { it == k } }
+            p.edit().putString("dexDesktop", (sorted + rest).joinToString("\n")).apply()
+        }
+        saveCells(emptyMap())
+    }
+
+    /** Tamano de los iconos del escritorio: 0 pequenos, 1 medianos, 2 grandes. */
+    var iconSize: Int
+        get() = p.getInt("dexIconSize", 1)
+        set(v) = change { p.edit().putInt("dexIconSize", v).apply() }
+
+    /**
+     * Abrir todas las apps en ventana, tambien las que no se declaran redimensionables (ajuste de
+     * desarrollador "forzar actividades redimensionables" mientras haya escritorio). Sin el, HyperOS
+     * las pone en su ventana flotante reducida, que no casa con el marco de SmartDeck.
+     */
+    var allResizable: Boolean
+        get() = p.getBoolean("dexAllResizable", true)
+        set(v) = change { p.edit().putBoolean("dexAllResizable", v).apply() }
 }
 
 /**
@@ -128,6 +192,7 @@ object Dex {
     private const val FORCE_DESKTOP = "force_desktop_mode_on_external_displays"
     private const val SIMULATED = "overlay_display_devices"
     private const val GESTURE_LINE = "hide_gesture_line"
+    private const val FORCE_RESIZABLE = "force_resizable_activities"
     private const val PAD_NAME = "SmartDeck Touchpad"
     private const val LOG = "/data/local/tmp/smartdeck-display.log"
     private const val NOTIFY_CHANNEL = "pantallas"
@@ -333,6 +398,7 @@ object Dex {
         displays.clear()
         displays.addAll(ids.sorted())
         gestureLine(ids.isNotEmpty())
+        resizable(ids.isNotEmpty())
         if (ids.isEmpty()) {
             // Sin monitor, ningun dispositivo de entrada debe quedar apuntando a una pantalla que ya no existe.
             removeTabletEdge()
@@ -397,6 +463,87 @@ object Dex {
             Sys.put(app, Table.GLOBAL, GESTURE_LINE, saved)
             App.prefs.edit().remove("dexGestureLineBefore").apply()
         }
+    }
+
+    /**
+     * Con escritorio, todas las apps admiten ventana (ver DexPrefs.allResizable); al quitarlo se
+     * deja el ajuste como estaba. Las apps ya abiertas lo notan al volver a abrirse.
+     */
+    fun resizable(monitor: Boolean) {
+        val saved = App.prefs.getString("dexResizableBefore", null)
+        if (monitor && DexPrefs.allResizable) {
+            if (saved == null) {
+                val before = Sys.get(app, Table.GLOBAL, FORCE_RESIZABLE) ?: "0"
+                if (before != "1" && Sys.put(app, Table.GLOBAL, FORCE_RESIZABLE, "1")) {
+                    App.prefs.edit().putString("dexResizableBefore", before).apply()
+                }
+            }
+        } else if (saved != null) {
+            Sys.put(app, Table.GLOBAL, FORCE_RESIZABLE, saved)
+            App.prefs.edit().remove("dexResizableBefore").apply()
+        }
+    }
+
+    /** Vuelve a aplicar el ajuste de "todas las apps en ventana" tras cambiarlo. */
+    fun resizableChanged() = main.post { resizable(displays.isNotEmpty()) }
+
+    // ------------------------------------------------------------------ acciones sobre apps
+
+    /** Abre [e] en la tablet, fuera del escritorio. */
+    fun openOnTablet(e: AppEntry) {
+        Apps.bump(e)
+        try {
+            app.startActivity(Apps.launchIntent(e), ActivityOptions.makeBasic().setLaunchDisplayId(Display.DEFAULT_DISPLAY).toBundle())
+        } catch (t: Exception) {
+            Log.w("SmartDeck", "no se pudo abrir ${e.key} en la tablet", t)
+        }
+    }
+
+    /** Ficha de la app en Ajustes (permisos, almacenamiento...), como ventana en esa pantalla. */
+    fun appInfo(pkg: String, displayId: Int) {
+        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", pkg, null))
+        val target = Windows.cascade(app, displayId, launches++)
+        App.io.execute {
+            val res = Bridge.wm(
+                "intent $displayId ${target.left} ${target.top} ${target.right} ${target.bottom} ${intent.toUri(Intent.URI_INTENT_SCHEME)}"
+            )
+            if (res == null || res.startsWith("ERR")) {
+                try {
+                    app.startActivity(
+                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                        ActivityOptions.makeBasic().setLaunchDisplayId(displayId).toBundle(),
+                    )
+                } catch (_: Exception) {
+                }
+            }
+        }
+    }
+
+    /** Dialogo normal de Android para desinstalar la app, en esa pantalla. */
+    fun uninstall(pkg: String, displayId: Int) {
+        try {
+            @Suppress("DEPRECATION")
+            app.startActivity(
+                Intent(Intent.ACTION_UNINSTALL_PACKAGE, android.net.Uri.fromParts("package", pkg, null))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                ActivityOptions.makeBasic().setLaunchDisplayId(displayId).toBundle(),
+            )
+        } catch (t: Exception) {
+            Log.w("SmartDeck", "no se pudo pedir desinstalar $pkg", t)
+        }
+    }
+
+    /** Cierra la app del todo (como "Forzar detencion" en Ajustes). */
+    fun forceStop(pkg: String) = quick { Bridge.exec("am force-stop $pkg") }
+
+    /** Pone apps en el escritorio de [displayId], en la celda bajo el punto (px de esa pantalla). */
+    fun addToDesktopAt(keys: List<String>, displayId: Int, x: Float, y: Float) {
+        val d = app.getSystemService(DisplayManager::class.java).getDisplay(displayId) ?: return
+        val size = android.graphics.Point().also { @Suppress("DEPRECATION") d.getRealSize(it) }
+        val density = app.createDisplayContext(d).resources.displayMetrics.density
+        val geo = DesktopGrid.geo(size.x, size.y, density)
+        val taken = DesktopGrid.arrange(DexPrefs.desktop().map { it.key }.filter { it !in keys }, geo)
+        DexPrefs.placeOnDesktop(DesktopGrid.drop(keys, geo.cellAt(x, y), taken.values.toSet(), geo))
     }
 
     /** Pantalla externa principal (la primera), o null. */
