@@ -218,6 +218,8 @@ object LupaOverlay {
         }
         host = dialog
         appContext = app
+        // El monitor de gestos del puente no debe quitarle toques a la Lupa mientras esta abierta.
+        App.io.execute { HomeSwipe.sync(app) }
         receiver = object : BroadcastReceiver() {
             override fun onReceive(c: Context, i: Intent) = hide()
         }.also {
@@ -250,11 +252,13 @@ object LupaOverlay {
             }
         }
         receiver = null
+        val app = appContext
         appContext = null
         try {
             dialog.dismiss()
         } catch (_: Exception) {
         }
+        app?.let { App.io.execute { HomeSwipe.sync(it) } }
     }
 }
 

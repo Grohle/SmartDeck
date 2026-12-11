@@ -148,8 +148,9 @@ object HomeSwipe {
         val down = if (HomeGesture.lupaDown(app)) 1 else 0
         val up = if (HomeGesture.lupaUp(app)) 1 else 0
         val home = if (Sys.get(app, Table.SYSTEM, "launcher_state") == "1") 1 else 0
-        val pkg = homePackage(app) ?: ""
-        val r = Bridge.wm("gesture $down $up $home $pkg")
+        val pkg = homePackage(app) ?: "-"
+        val lupa = if (LupaOverlay.isShowing) 1 else 0
+        val r = Bridge.wm("gesture $down $up $home $pkg $lupa")
         Log.d("SmartDeck", "monitor de gestos: $r")
     }
 
