@@ -23,11 +23,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.smartdeck.app.App
 import com.smartdeck.app.AppEntry
 import com.smartdeck.app.Apps
+import com.smartdeck.app.R
 import com.smartdeck.app.bridge.AutoBridge
 import com.smartdeck.app.bridge.Bridge
 import com.smartdeck.app.deck.Layout
@@ -61,7 +63,18 @@ import top.yukonga.miuix.kmp.extra.SuperDropdown
 import top.yukonga.miuix.kmp.extra.SuperSwitch
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-private const val NO_BRIDGE = "El puente no está en marcha: mira Estado › Puente"
+/** Nombre traducido de un mosaico (los enum llevan su etiqueta en espanol). */
+@Composable
+private fun layoutName(l: Layout): String = stringResource(
+    when (l) {
+        Layout.FULL -> R.string.layout_full
+        Layout.COLS2 -> R.string.layout_cols2
+        Layout.COLS3 -> R.string.layout_cols3
+        Layout.MAIN_STACK -> R.string.layout_main_stack
+        Layout.CENTER_WIDE -> R.string.layout_center_wide
+        Layout.GRID4 -> R.string.layout_grid4
+    }
+)
 
 // ---------------------------------------------------------------- Deck
 
@@ -83,79 +96,78 @@ fun DeckScreen() {
         App.instance.mainExecutor.execute { say(r) }
     }
 
-    Page("SmartDeck") {
+    Page(stringResource(R.string.app_deck)) {
         item {
             Column(PageWidth) {
-                SmallTitle("Escritorio")
+                SmallTitle(stringResource(R.string.st_desktop))
                 Card(CardMargin) {
                     val on = remember(tick) { DesktopMode.isOn(context) }
                     SuperSwitch(
                         checked = on,
                         onCheckedChange = {
-                            if (!DesktopMode.set(context, it)) say("Guardado. HyperOS lo aplicará en cuanto arranque el puente (SmartDeck lo está intentando)")
+                            if (!DesktopMode.set(context, it)) say(context.getString(R.string.saved_bridge_pending))
                             tick++
                         },
-                        title = "Modo escritorio",
-                        summary = "Todas las apps en ventanas, con dock. Hasta 4 ventanas a la vez",
+                        title = stringResource(R.string.desktop_mode),
+                        summary = stringResource(R.string.desktop_mode_sum),
                     )
                 }
 
-                SmallTitle("Pantalla externa")
+                SmallTitle(stringResource(R.string.st_external))
                 Card(CardMargin) {
                     val dexOn = remember(tick) { Dex.enabled }
                     SuperSwitch(
                         checked = dexOn,
                         onCheckedChange = { Dex.enabled = it; tick++ },
-                        title = "Escritorio en pantallas externas",
-                        summary = "Al conectar un monitor (cable o inalámbrico) le pone barra de tareas y abre las apps allí en ventanas, en vez de duplicar la tablet",
+                        title = stringResource(R.string.external_desktop),
+                        summary = stringResource(R.string.external_desktop_sum),
                     )
-                    ValueRow("Pantallas conectadas", if (Dex.displays.isEmpty()) "Ninguna" else Dex.displays.size.toString())
-                    SuperArrow(
-                        title = "Escritorio virtual en la tablet",
-                        summary = "Crea una pantalla de escritorio completa dentro de la tablet: barra de tareas, ventanas a tamaño real y apps allí, sin depender del modo ventanas de HyperOS",
-                        onClick = { Dex.openVirtualDesk(context) },
+                    ValueRow(
+                        stringResource(R.string.displays_connected),
+                        if (Dex.displays.isEmpty()) stringResource(R.string.displays_none)
+                        else Dex.displays.size.toString(),
                     )
                     SuperArrow(
-                        title = "Conectar pantalla inalámbrica",
-                        summary = "Abre la emisión de pantalla del sistema (Miracast)",
+                        title = stringResource(R.string.cast_connect),
+                        summary = stringResource(R.string.cast_connect_sum),
                         onClick = {
                             try {
                                 context.startActivity(Intent(android.provider.Settings.ACTION_CAST_SETTINGS))
                             } catch (_: Exception) {
-                                say("Este sistema no expone los ajustes de emisión")
+                                say(context.getString(R.string.cast_missing))
                             }
                         },
                     )
                     SuperArrow(
-                        title = "Panel táctil",
-                        summary = "Usa la tablet como ratón del monitor",
+                        title = stringResource(R.string.touch_panel),
+                        summary = stringResource(R.string.touch_panel_sum),
                         onClick = { Touchpad.toggle(context) },
                     )
                     SuperArrow(
-                        title = if (Dex.pointerOnExternal) "Ratón físico: en el monitor" else "Ratón físico: en la tablet",
-                        summary = "Toca para cambiarlo. También pasa solo al llevar el cursor al borde",
+                        title = stringResource(if (Dex.pointerOnExternal) R.string.pointer_monitor else R.string.pointer_tablet),
+                        summary = stringResource(R.string.pointer_toggle_sum),
                         onClick = { Dex.togglePointer() },
                     )
-                    val sides = listOf("El monitor está a la derecha", "El monitor está a la izquierda")
+                    val sides = listOf(stringResource(R.string.side_right), stringResource(R.string.side_left))
                     val right = remember(tick) { Dex.monitorOnRight }
                     SuperDropdown(
                         items = sides,
                         selectedIndex = if (right) 0 else 1,
-                        title = "Colocación",
-                        summary = "Borde por el que el ratón cruza de una pantalla a otra",
+                        title = stringResource(R.string.placement),
+                        summary = stringResource(R.string.placement_sum),
                         onSelectedIndexChange = { Dex.monitorOnRight = it == 0; tick++ },
                     )
                     val sim = remember(tick) { Dex.simulated }
                     SuperSwitch(
                         checked = sim,
                         onCheckedChange = { Dex.setSimulated(it); tick++ },
-                        title = "Pantalla externa simulada",
-                        summary = "Muestra un monitor de prueba en un recuadro, para probar sin cable",
+                        title = stringResource(R.string.simulated_display),
+                        summary = stringResource(R.string.simulated_display_sum),
                     )
-                    if (!Bridge.connected) Paragraph("El cursor en el monitor y el panel táctil necesitan el puente. $NO_BRIDGE")
+                    if (!Bridge.connected) Paragraph(stringResource(R.string.external_needs_bridge))
                 }
 
-                SmallTitle("Aspecto del escritorio externo")
+                SmallTitle(stringResource(R.string.st_external_look))
                 Card(CardMargin) {
                     val dp = DexPrefs.revision.intValue
                     val scales = listOf(0.85f, 1f, 1.15f, 1.3f, 1.5f, 1.75f)
@@ -163,19 +175,19 @@ fun DeckScreen() {
                     SuperDropdown(
                         items = scales.map { "${(it * 100).toInt()} %" },
                         selectedIndex = scales.indexOfFirst { kotlin.math.abs(it - scale) < 0.01f }.coerceAtLeast(0),
-                        title = "Tamaño de la interfaz",
-                        summary = "Se calcula según la resolución de cada monitor; 100 % equivale a un PC a 1080p",
+                        title = stringResource(R.string.ui_size),
+                        summary = stringResource(R.string.ui_size_sum),
                         onSelectedIndexChange = { DexPrefs.scale = scales[it]; Dex.refresh() },
                     )
                     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-                        if (uri != null && !Wallpapers.import(context, uri)) say("No se pudo leer esa imagen")
+                        if (uri != null && !Wallpapers.import(context, uri)) say(context.getString(R.string.wallpaper_read_fail))
                     }
-                    val names = Wallpapers.presets.map { it.name } + "Imagen propia…"
+                    val names = Wallpapers.presets.map { it.name } + stringResource(R.string.wallpaper_custom)
                     val wall = remember(dp) { DexPrefs.wallpaper }
                     SuperDropdown(
                         items = names,
                         selectedIndex = if (wall == Wallpapers.CUSTOM) names.size - 1 else wall.coerceIn(0, names.size - 2),
-                        title = "Fondo de pantalla",
+                        title = stringResource(R.string.wallpaper),
                         onSelectedIndexChange = {
                             if (it == names.size - 1) {
                                 picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
@@ -185,136 +197,154 @@ fun DeckScreen() {
                         },
                     )
                     val accents = listOf(
-                        "Azul" to 0xFF0A84FF.toInt(), "Verde" to 0xFF30D158.toInt(), "Naranja" to 0xFFFF9F0A.toInt(),
-                        "Rosa" to 0xFFFF375F.toInt(), "Violeta" to 0xFFBF5AF2.toInt(), "Gris" to 0xFF8E8E93.toInt(),
+                        stringResource(R.string.accent_blue) to 0xFF0A84FF.toInt(),
+                        stringResource(R.string.accent_green) to 0xFF30D158.toInt(),
+                        stringResource(R.string.accent_orange) to 0xFFFF9F0A.toInt(),
+                        stringResource(R.string.accent_pink) to 0xFFFF375F.toInt(),
+                        stringResource(R.string.accent_violet) to 0xFFBF5AF2.toInt(),
+                        stringResource(R.string.accent_gray) to 0xFF8E8E93.toInt(),
                     )
                     val accent = remember(dp) { DexPrefs.accent }
                     SuperDropdown(
                         items = accents.map { it.first },
                         selectedIndex = accents.indexOfFirst { it.second == accent }.coerceAtLeast(0),
-                        title = "Color de acento",
+                        title = stringResource(R.string.accent),
                         onSelectedIndexChange = { DexPrefs.accent = accents[it].second },
                     )
                     val top = remember(dp) { DexPrefs.barOnTop }
                     SuperDropdown(
-                        items = listOf("Abajo", "Arriba"),
+                        items = listOf(stringResource(R.string.bar_bottom), stringResource(R.string.bar_top)),
                         selectedIndex = if (top) 1 else 0,
-                        title = "Posición de la barra de tareas",
+                        title = stringResource(R.string.bar_position),
                         onSelectedIndexChange = { DexPrefs.barOnTop = it == 1; Dex.restyle() },
                     )
                     val centered = remember(dp) { DexPrefs.barCentered }
                     SuperDropdown(
-                        items = listOf("A la izquierda", "Centrados"),
+                        items = listOf(stringResource(R.string.bar_left), stringResource(R.string.bar_centered)),
                         selectedIndex = if (centered) 1 else 0,
-                        title = "Iconos de la barra",
+                        title = stringResource(R.string.bar_icons),
                         onSelectedIndexChange = { DexPrefs.barCentered = it == 1 },
                     )
                     val sizes = listOf(44, 52, 62)
                     val size = remember(dp) { DexPrefs.barSize }
                     SuperDropdown(
-                        items = listOf("Compacta", "Normal", "Grande"),
+                        items = listOf(stringResource(R.string.bar_compact), stringResource(R.string.bar_normal), stringResource(R.string.bar_large)),
                         selectedIndex = sizes.indexOf(size).coerceAtLeast(0).let { if (size !in sizes) 1 else it },
-                        title = "Tamaño de la barra",
+                        title = stringResource(R.string.bar_size),
                         onSelectedIndexChange = { DexPrefs.barSize = sizes[it]; Dex.restyle() },
                     )
                     SuperSwitch(
                         checked = remember(dp) { DexPrefs.windowButtons },
                         onCheckedChange = { DexPrefs.windowButtons = it },
-                        title = "Barra de título en las ventanas",
-                        summary = "Para moverlas arrastrando, y minimizar, maximizar y cerrar. Arrastra a un borde para ajustarla a media pantalla",
+                        title = stringResource(R.string.window_buttons),
+                        summary = stringResource(R.string.window_buttons_sum),
                     )
                     SuperSwitch(
                         checked = remember(dp) { DexPrefs.hideGestureLine },
                         onCheckedChange = { DexPrefs.hideGestureLine = it; Dex.refresh() },
-                        title = "Ocultar la línea de gestos con monitor",
-                        summary = "La línea inferior de HyperOS se pintaría sobre la barra de tareas. Al desconectar el monitor vuelve a como la tenías",
+                        title = stringResource(R.string.hide_gesture_line),
+                        summary = stringResource(R.string.hide_gesture_line_sum),
                     )
                     SuperSwitch(
                         checked = remember(dp) { DexPrefs.desktopIcons },
                         onCheckedChange = { DexPrefs.desktopIcons = it },
-                        title = "Iconos en el escritorio",
-                        summary = "Se añaden desde el menú de inicio del monitor; pulsación larga para quitarlos",
+                        title = stringResource(R.string.desktop_icons),
+                        summary = stringResource(R.string.desktop_icons_sum),
                     )
                     SuperSwitch(
                         checked = remember(dp) { DexPrefs.maxResolution },
                         onCheckedChange = { DexPrefs.maxResolution = it; Dex.refresh() },
-                        title = "Forzar la resolución más alta",
-                        summary = "Por defecto se usa la que negocia el monitor. Actívalo si sale a menos resolución de la que admite",
+                        title = stringResource(R.string.max_resolution),
+                        summary = stringResource(R.string.max_resolution_sum),
                     )
                 }
 
-                SmallTitle("Mosaico de las ventanas abiertas")
+                SmallTitle(stringResource(R.string.st_tiling))
                 Card(CardMargin) {
-                    SuperArrow(title = "Automático", summary = "Reparte según cuántas ventanas haya", onClick = { tile(null) })
+                    SuperArrow(
+                        title = stringResource(R.string.tile_auto),
+                        summary = stringResource(R.string.tile_auto_sum),
+                        onClick = { tile(null) },
+                    )
                     for (l in listOf(Layout.COLS3, Layout.MAIN_STACK, Layout.CENTER_WIDE, Layout.COLS2, Layout.GRID4)) {
-                        SuperArrow(title = l.label, onClick = { tile(l) })
+                        SuperArrow(title = layoutName(l), onClick = { tile(l) })
                     }
-                    if (!Bridge.connected) Paragraph(NO_BRIDGE)
+                    if (!Bridge.connected) Paragraph(stringResource(R.string.no_bridge))
                 }
 
-                SmallTitle("Espacios")
+                SmallTitle(stringResource(R.string.st_spaces))
                 Card(CardMargin) {
                     val spaces = remember(tick) { Spaces.all() }
                     if (spaces.isEmpty()) {
-                        Paragraph("Un espacio guarda varias apps y su mosaico para abrirlas juntas con un toque: tres tareas en paralelo.")
+                        Paragraph(stringResource(R.string.spaces_intro))
                     }
                     for (s in spaces) {
                         SuperArrow(
                             title = s.name,
-                            summary = s.layout.label + " · " + s.apps.mapNotNull { Apps.byKey(it)?.label }.joinToString(", "),
+                            summary = layoutName(s.layout) + " · " +
+                                s.apps.mapNotNull { Apps.byKey(it)?.label }.joinToString(", "),
                             onClick = { App.io.execute { Spaces.launch(context.applicationContext, s) } },
                             endActions = {
-                                TextButton("Editar", onClick = { editing = s })
+                                TextButton(stringResource(R.string.edit), onClick = { editing = s })
                             },
                         )
                     }
-                    SuperArrow(title = "Nuevo espacio", summary = "Elige hasta 4 apps y un mosaico", onClick = { creating = true })
+                    SuperArrow(
+                        title = stringResource(R.string.space_new),
+                        summary = stringResource(R.string.space_new_sum),
+                        onClick = { creating = true },
+                    )
                 }
 
-                SmallTitle("Ajuste")
+                SmallTitle(stringResource(R.string.st_tuning))
                 Card(CardMargin) {
                     val values = listOf(0, 120, 200, 260)
-                    val labels = listOf("Sin reserva (ventanas hasta abajo)", "Pequeña", "Normal", "Grande")
+                    val labels = listOf(
+                        stringResource(R.string.dock_none),
+                        stringResource(R.string.dock_small),
+                        stringResource(R.string.dock_normal),
+                        stringResource(R.string.dock_large),
+                    )
                     val current = remember(tick) { Windows.dockReserve }
                     SuperDropdown(
                         items = labels,
                         selectedIndex = values.indexOf(current).coerceAtLeast(0).let { if (current !in values) 2 else it },
-                        title = "Espacio para el dock",
-                        summary = "Margen inferior que respeta el mosaico",
+                        title = stringResource(R.string.dock_reserve),
+                        summary = stringResource(R.string.dock_reserve_sum),
                         onSelectedIndexChange = { Windows.dockReserve = values[it]; tick++ },
                     )
                     val clean = remember(tick) { App.prefs.getBoolean("cleanBeforeSpace", false) }
                     SuperSwitch(
                         checked = clean,
                         onCheckedChange = { App.prefs.edit().putBoolean("cleanBeforeSpace", it).apply(); tick++ },
-                        title = "Liberar RAM al abrir un espacio",
-                        summary = "Cierra procesos en caché antes de lanzar las apps",
+                        title = stringResource(R.string.clean_before_space),
+                        summary = stringResource(R.string.clean_before_space_sum),
                     )
                 }
 
-                SmallTitle("Actualización")
+                SmallTitle(stringResource(R.string.st_update))
                 Card(CardMargin) {
-                    ValueRow("Versión instalada", remember { Updater.current(context) })
+                    ValueRow(stringResource(R.string.version_installed), remember { Updater.current(context) })
                     SuperArrow(
-                        title = "Buscar e instalar la última",
-                        summary = "Descarga la APK publicada en github.com/Grohle/SmartDeck y la instala encima, sin perder datos",
+                        title = stringResource(R.string.update_now),
+                        summary = stringResource(R.string.update_now_sum),
                         onClick = { Updater.update(context) },
                     )
                 }
 
-                SmallTitle("Atajos de teclado")
+                SmallTitle(stringResource(R.string.st_hotkeys))
                 Card(CardMargin) {
-                    ValueRow("Lupa", "Alt + Espacio")
-                    ValueRow("Mosaico automático", "Ctrl + Alt + T")
-                    ValueRow("Cuadrícula 2×2", "Ctrl + Alt + G")
-                    ValueRow("Ventana a media pantalla", "Ctrl + Alt + ← / →")
-                    ValueRow("Ventana a una columna", "Ctrl + Alt + 1 / 2 / 3")
-                    ValueRow("Maximizar ventana", "Ctrl + Alt + ↑")
-                    ValueRow("Ratón al monitor / a la tablet", "Ctrl + Alt + M")
-                    ValueRow("Panel táctil", "Ctrl + Alt + P")
-                    ValueRow("Mostrar el escritorio del monitor", "Ctrl + Alt + D")
-                    ValueRow("Minimizar ventana", "Ctrl + Alt + ↓")
-                    ValueRow("Cerrar ventana", "Ctrl + Alt + W")
+                    ValueRow(stringResource(R.string.hk_lupa), "Alt + Space")
+                    ValueRow(stringResource(R.string.hk_tile), "Ctrl + Alt + T")
+                    ValueRow(stringResource(R.string.hk_grid), "Ctrl + Alt + G")
+                    ValueRow(stringResource(R.string.hk_half), "Ctrl + Alt + ← / →")
+                    ValueRow(stringResource(R.string.hk_column), "Ctrl + Alt + 1 / 2 / 3")
+                    ValueRow(stringResource(R.string.hk_max), "Ctrl + Alt + ↑")
+                    ValueRow(stringResource(R.string.hk_pointer), "Ctrl + Alt + M")
+                    ValueRow(stringResource(R.string.hk_panel), "Ctrl + Alt + P")
+                    ValueRow(stringResource(R.string.hk_desktop), "Ctrl + Alt + D")
+                    ValueRow(stringResource(R.string.hk_minimize), "Ctrl + Alt + ↓")
+                    ValueRow(stringResource(R.string.hk_close), "Ctrl + Alt + W")
                 }
             }
         }
@@ -330,31 +360,34 @@ private fun SpaceEditor(original: Space?, onDone: () -> Unit) {
     val apps = remember(revision) { Apps.all }
     val layouts = listOf(Layout.COLS3, Layout.MAIN_STACK, Layout.CENTER_WIDE, Layout.COLS2, Layout.GRID4)
 
-    Page(if (original == null) "Nuevo espacio" else "Editar espacio") {
+    Page(stringResource(if (original == null) R.string.space_new else R.string.space_edit)) {
         item {
             Column(PageWidth) {
                 Card(CardMargin) {
                     SuperDropdown(
-                        items = layouts.map { it.label },
+                        items = layouts.map { layoutName(it) },
                         selectedIndex = layouts.indexOf(layout).coerceAtLeast(0),
-                        title = "Mosaico",
+                        title = stringResource(R.string.space_layout),
                         onSelectedIndexChange = { layout = layouts[it] },
                     )
-                    ValueRow("Apps elegidas", "${picked.size} de ${layout.slots.size}")
+                    ValueRow(
+                        stringResource(R.string.space_picked),
+                        stringResource(R.string.space_picked_value, picked.size, layout.slots.size),
+                    )
                     Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.End) {
                         if (original != null) {
-                            TextButton("Eliminar", onClick = { Spaces.delete(original.id); onDone() })
+                            TextButton(stringResource(R.string.delete), onClick = { Spaces.delete(original.id); onDone() })
                             Spacer(Modifier.width(8.dp))
-                            TextButton("Acceso directo", onClick = {
+                            TextButton(stringResource(R.string.shortcut), onClick = {
                                 if (!Spaces.pinShortcut(context, original)) {
-                                    Toast.makeText(context, "El launcher no admite accesos directos", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, context.getString(R.string.shortcut_fail), Toast.LENGTH_SHORT).show()
                                 }
                             })
                             Spacer(Modifier.width(8.dp))
                         }
-                        TextButton("Cancelar", onClick = onDone)
+                        TextButton(stringResource(R.string.cancel), onClick = onDone)
                         Spacer(Modifier.width(8.dp))
-                        TextButton("Guardar", enabled = picked.size >= 2, onClick = {
+                        TextButton(stringResource(R.string.save), enabled = picked.size >= 2, onClick = {
                             val names = picked.mapNotNull { Apps.byKey(it)?.label }
                             Spaces.save(
                                 Space(
@@ -366,7 +399,7 @@ private fun SpaceEditor(original: Space?, onDone: () -> Unit) {
                         })
                     }
                 }
-                SmallTitle("Apps (en el orden en que las marques)")
+                SmallTitle(stringResource(R.string.space_apps_order))
             }
         }
         items(apps.size) { i ->
@@ -376,7 +409,7 @@ private fun SpaceEditor(original: Space?, onDone: () -> Unit) {
                     val index = picked.indexOf(e.key)
                     SuperCheckbox(
                         title = e.label,
-                        summary = if (index >= 0) "Hueco ${index + 1}" else null,
+                        summary = if (index >= 0) stringResource(R.string.space_slot, index + 1) else null,
                         checked = index >= 0,
                         onCheckedChange = { on ->
                             picked = if (on) {
@@ -399,67 +432,68 @@ private fun SpaceEditor(original: Space?, onDone: () -> Unit) {
 fun LupaScreen() {
     val context = LocalContext.current
     var tick by remember { mutableIntStateOf(0) }
-    Page("Lupa") {
+    Page(stringResource(R.string.app_lupa)) {
         item {
             Column(PageWidth) {
-                SmallTitle("Gestos en la pantalla de inicio")
+                SmallTitle(stringResource(R.string.st_home_gestures))
                 Card(CardMargin) {
                     val down = remember(tick) { HomeGesture.lupaDown(context) }
                     val up = remember(tick) { HomeGesture.lupaUp(context) }
                     val google = remember(tick) { HomeGesture.googleUp(context) }
                     fun apply(d: Boolean, u: Boolean, g: Boolean) {
                         if (!HomeGesture.set(context, d, u, g)) {
-                            Toast.makeText(context, "Guardado. HyperOS lo aplicará en cuanto arranque el puente (SmartDeck lo está intentando)", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, context.getString(R.string.saved_bridge_pending), Toast.LENGTH_SHORT).show()
                         }
                         tick++
                     }
                     SuperSwitch(
                         checked = down,
                         onCheckedChange = { apply(it, up, google) },
-                        title = "Lupa al deslizar hacia abajo",
-                        summary = "Como en un iPad. Los avisos siguen saliendo desde la barra de estado",
+                        title = stringResource(R.string.lupa_on_down),
+                        summary = stringResource(R.string.lupa_on_down_sum),
                     )
                     SuperSwitch(
                         checked = up,
                         onCheckedChange = { apply(down, it, if (it) false else google) },
-                        title = "Lupa al deslizar hacia arriba",
-                        summary = "Sustituye a la búsqueda de Google en ese gesto",
+                        title = stringResource(R.string.lupa_on_up),
+                        summary = stringResource(R.string.lupa_on_up_sum),
                     )
                     SuperSwitch(
                         checked = google,
                         onCheckedChange = { apply(down, if (it) false else up, it) },
-                        title = "Búsqueda de Google al deslizar hacia arriba",
-                        summary = if (google) "Activada (comportamiento de fábrica)" else "Desactivada",
+                        title = stringResource(R.string.google_on_up),
+                        summary = stringResource(
+                            if (google) R.string.google_on_up_active else R.string.google_on_up_inactive,
+                        ),
                     )
-                    if (!Bridge.connected) Paragraph("Los gestos de la Lupa los detecta el puente. $NO_BRIDGE")
+                    if (!Bridge.connected) Paragraph(stringResource(R.string.lupa_needs_bridge))
                 }
 
-                SmallTitle("Buscador")
+                SmallTitle(stringResource(R.string.st_search))
                 Card(CardMargin) {
                     val engines = Engine.entries
                     val engine = remember(tick) { Search.engine }
                     SuperDropdown(
                         items = engines.map { it.label },
                         selectedIndex = engines.indexOf(engine),
-                        title = "Buscar en la web con",
-                        summary = "Lupa no se conecta a Internet: abre la búsqueda en tu navegador",
+                        title = stringResource(R.string.search_engine),
+                        summary = stringResource(R.string.search_engine_sum),
                         onSelectedIndexChange = { Search.engine = engines[it]; tick++ },
                     )
-                    ValueRow("Buscar archivos", if (Bridge.connected) "Activo" else "Necesita el puente")
+                    ValueRow(
+                        stringResource(R.string.search_files),
+                        if (Bridge.connected) stringResource(R.string.state_active) else stringResource(R.string.needs_bridge),
+                    )
                     SuperArrow(
-                        title = "Abrir Lupa",
-                        summary = "También con Alt + Espacio o desde su icono",
+                        title = stringResource(R.string.open_lupa),
+                        summary = stringResource(R.string.open_lupa_sum),
                         onClick = { context.startActivity(Intent(context, LupaActivity::class.java)) },
                     )
                 }
 
-                SmallTitle("Qué busca")
+                SmallTitle(stringResource(R.string.st_search_scope))
                 Card(CardMargin) {
-                    Paragraph(
-                        "Apps, ajustes del sistema, archivos por nombre, cuentas (12,5*4+3), acciones de SmartDeck " +
-                            "(mosaico, liberar RAM, modo escritorio) y búsqueda web. Con el campo vacío sugiere tus apps recientes. " +
-                            "Flechas y Enter funcionan con teclado físico."
-                    )
+                    Paragraph(stringResource(R.string.search_scope))
                 }
             }
         }
@@ -501,68 +535,74 @@ fun RamScreen() {
     Page("RAM") {
         item {
             Column(PageWidth) {
-                SmallTitle("Memoria")
+                SmallTitle(stringResource(R.string.st_memory))
                 Card(CardMargin) {
-                    ValueRow("En uso", "${mb(mem.usedKb)} de ${mb(mem.totalKb)}")
+                    ValueRow(stringResource(R.string.mem_used), stringResource(R.string.mem_used_value, mb(mem.usedKb), mb(mem.totalKb)))
                     LinearProgressIndicator(
                         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                         progress = if (mem.totalKb > 0) mem.usedKb.toFloat() / mem.totalKb else 0f,
                     )
-                    ValueRow("Disponible", mb(mem.availKb))
+                    ValueRow(stringResource(R.string.mem_avail), mb(mem.availKb))
                     if (mem.swapTotalKb > 0) {
-                        ValueRow("Comprimida (zram)", "${mb(mem.swapUsedKb)} de ${mb(mem.swapTotalKb)}")
+                        ValueRow(
+                            stringResource(R.string.mem_zram),
+                            stringResource(R.string.mem_used_value, mb(mem.swapUsedKb), mb(mem.swapTotalKb)),
+                        )
                     }
                 }
 
-                SmallTitle("Liberar")
+                SmallTitle(stringResource(R.string.st_free))
                 Card(CardMargin) {
                     SuperArrow(
-                        title = "Limpieza suave",
-                        summary = "Cierra solo procesos en caché. No interrumpe nada",
+                        title = stringResource(R.string.clean_soft),
+                        summary = stringResource(R.string.clean_soft_sum),
                         enabled = !busy,
                         onClick = {
                             act {
                                 val r = Ram.clean(context.applicationContext, deep = false)
-                                if (r.freedKb > 1024) "Liberados ${mb(r.freedKb)}" else "No había nada que liberar"
+                                if (r.freedKb > 1024) context.getString(R.string.ram_freed, mb(r.freedKb))
+                                else context.getString(R.string.ram_nothing)
                             }
                         },
                     )
                     SuperArrow(
-                        title = "Limpieza profunda",
-                        summary = "Detiene las apps en segundo plano que no estén protegidas. Respeta música, VPN y lo visible",
+                        title = stringResource(R.string.clean_deep),
+                        summary = stringResource(R.string.clean_deep_sum),
                         enabled = !busy && bridge,
                         onClick = {
                             act {
                                 val r = Ram.clean(context.applicationContext, deep = true)
-                                "${r.closed} apps detenidas · ${if (r.freedKb > 0) mb(r.freedKb) + " liberados" else "sin cambio apreciable"}"
+                                context.getString(R.string.ram_deep_done, r.closed) +
+                                    " · " +
+                                    (if (r.freedKb > 0) context.getString(R.string.ram_freed, mb(r.freedKb)) else context.getString(R.string.ram_no_change))
                             }
                         },
                     )
                     SuperArrow(
-                        title = "Comprimir en lugar de cerrar",
-                        summary = "Mueve a zram la memoria de las apps en reposo. Siguen abiertas",
+                        title = stringResource(R.string.clean_compact),
+                        summary = stringResource(R.string.clean_compact_sum),
                         enabled = !busy && bridge,
                         onClick = {
                             act {
                                 val freed = Ram.compact()
                                 when {
-                                    freed == null -> NO_BRIDGE
-                                    freed > 1024 -> "Compactado: ${mb(freed)} más disponibles"
-                                    else -> "Compactado"
+                                    freed == null -> context.getString(R.string.no_bridge)
+                                    freed > 1024 -> context.getString(R.string.ram_compacted_more, mb(freed))
+                                    else -> context.getString(R.string.ram_compacted)
                                 }
                             }
                         },
                     )
                     message?.let { Paragraph(it) }
-                    if (!bridge) Paragraph("Sin puente solo está la limpieza suave. $NO_BRIDGE")
+                    if (!bridge) Paragraph(stringResource(R.string.ram_bridge_only))
                 }
 
-                SmallTitle("Apps en memoria")
+                SmallTitle(stringResource(R.string.st_in_memory))
             }
         }
         val list = procs
         if (list == null) {
-            item { Column(PageWidth) { Card(CardMargin) { Paragraph("Android solo deja ver la memoria de otras apps con el puente activo.") } } }
+            item { Column(PageWidth) { Card(CardMargin) { Paragraph(stringResource(R.string.ram_needs_bridge)) } } }
         } else {
             val shown = list.filter { it.rssKb > 40 * 1024 }.take(40)
             items(shown.size) { i ->
@@ -579,24 +619,32 @@ fun RamScreen() {
                             Column(Modifier.weight(1f)) {
                                 Text(p.label, fontWeight = FontWeight.Medium, style = MiuixTheme.textStyles.body1)
                                 Text(
-                                    mb(p.rssKb) + " · " + stateOf(p) + if (isProtected) " · protegida" else "",
+                                    mb(p.rssKb) + " · " + stringResource(stateOf(p)) +
+                                        if (isProtected) " · " + stringResource(R.string.ram_protected) else "",
                                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                     style = MiuixTheme.textStyles.body2,
                                 )
                             }
                             if (p.user) {
-                                TextButton(if (isProtected) "Desproteger" else "Proteger", onClick = {
-                                    Ram.protect(context.applicationContext, p.pkg, !isProtected)
-                                    protectedApps = Ram.protectedApps
-                                })
+                                TextButton(
+                                    stringResource(if (isProtected) R.string.ram_unprotect else R.string.ram_protect),
+                                    onClick = {
+                                        Ram.protect(context.applicationContext, p.pkg, !isProtected)
+                                        protectedApps = Ram.protectedApps
+                                    },
+                                )
                                 Spacer(Modifier.width(6.dp))
-                                TextButton("Cerrar", enabled = !busy && !isProtected && p.pkg != context.packageName, onClick = {
-                                    act {
-                                        Bridge.exec("am force-stop ${p.pkg}")
-                                        Thread.sleep(500)
-                                        "${p.label} cerrada"
-                                    }
-                                })
+                                TextButton(
+                                    stringResource(R.string.close),
+                                    enabled = !busy && !isProtected && p.pkg != context.packageName,
+                                    onClick = {
+                                        act {
+                                            Bridge.exec("am force-stop ${p.pkg}")
+                                            Thread.sleep(500)
+                                            context.getString(R.string.ram_app_closed, p.label)
+                                        }
+                                    },
+                                )
                             }
                         }
                     }
@@ -605,21 +653,18 @@ fun RamScreen() {
         }
         item {
             Column(PageWidth) {
-                Paragraph(
-                    "Proteger una app: SmartDeck no la cierra, queda bloqueada frente al limpiador de HyperOS " +
-                        "(tras reiniciar) y exenta de la optimización de batería."
-                )
+                Paragraph(stringResource(R.string.ram_protect_info))
             }
         }
     }
 }
 
-private fun stateOf(p: Proc): String = when {
-    p.adj <= 0 -> "en primer plano"
-    p.adj <= 250 -> "activa (visible o con servicio)"
-    p.adj < 700 -> "servicio en segundo plano"
-    p.adj < 900 -> "en segundo plano"
-    else -> "en caché"
+private fun stateOf(p: Proc): Int = when {
+    p.adj <= 0 -> R.string.state_foreground
+    p.adj <= 250 -> R.string.state_visible
+    p.adj < 700 -> R.string.state_service
+    p.adj < 900 -> R.string.state_background
+    else -> R.string.state_cached
 }
 
 // ---------------------------------------------------------------- Estado
@@ -627,38 +672,45 @@ private fun stateOf(p: Proc): String = when {
 @Composable
 fun StatusScreen() {
     val context = LocalContext.current
-    Page("Estado") {
+    Page(stringResource(R.string.app_status)) {
         item {
             Column(PageWidth) {
-                SmallTitle("Permisos")
+                SmallTitle(stringResource(R.string.st_permissions))
                 Card(CardMargin) {
-                    ValueRow("Cambiar ajustes del sistema", if (Sys.canWriteSecure(context)) "Concedido" else "Falta")
-                    ValueRow("Buscar archivos", if (Bridge.connected) "Activo (vía puente)" else "Necesita el puente")
-                    ValueRow("Atajos de teclado", if (Bridge.connected) "Activos (vía puente)" else "Necesitan el puente")
+                    ValueRow(
+                        stringResource(R.string.perm_settings),
+                        if (Sys.canWriteSecure(context)) stringResource(R.string.granted) else stringResource(R.string.missing),
+                    )
+                    ValueRow(
+                        stringResource(R.string.search_files),
+                        if (Bridge.connected) stringResource(R.string.active_bridge) else stringResource(R.string.needs_bridge),
+                    )
+                    ValueRow(
+                        stringResource(R.string.hotkeys),
+                        if (Bridge.connected) stringResource(R.string.active_bridge_pl) else stringResource(R.string.needs_bridge_pl),
+                    )
                 }
-                SmallTitle("Puente")
+                SmallTitle(stringResource(R.string.st_bridge))
                 Card(CardMargin) {
-                    ValueRow("Estado", if (Bridge.connected) "Conectado" else "Inactivo")
+                    ValueRow(
+                        stringResource(R.string.state),
+                        if (Bridge.connected) stringResource(R.string.connected) else stringResource(R.string.inactive),
+                    )
                     if (AutoBridge.status.isNotBlank() && !Bridge.connected) Paragraph(AutoBridge.status)
                     var auto by remember { mutableStateOf(AutoBridge.enabled) }
                     SuperSwitch(
                         checked = auto,
                         onCheckedChange = { auto = it; AutoBridge.enabled = it },
-                        title = "Arrancarlo y reponerlo sola",
-                        summary = "La app se conecta al servicio de depuración de la propia tablet, sin PC. Usa la «Depuración inalámbrica» de Android, que enciende ella misma cuando hay Wi‑Fi",
+                        title = stringResource(R.string.bridge_auto),
+                        summary = stringResource(R.string.bridge_auto_sum),
                     )
                     if (!Bridge.connected) {
                         SuperArrow(
-                            title = "Arrancar el puente ahora",
-                            onClick = { AutoBridge.ensure("a mano", userAction = true) },
+                            title = stringResource(R.string.bridge_start_now),
+                            onClick = { AutoBridge.ensure(context.getString(R.string.bridge_manual), userAction = true) },
                         )
                     }
-                    Paragraph(
-                        "El puente es un pequeño proceso con permisos de adb que recoloca ventanas, lleva el ratón al monitor, elige la salida de sonido, " +
-                            "lee la memoria de las apps, busca archivos y escucha los atajos de teclado. Android lo cierra cada vez que reinicia su servicio de depuración " +
-                            "(al reiniciar la tablet o al cambiar lo que hay en el USB‑C); SmartDeck lo vuelve a arrancar. " +
-                            "La primera vez Android pregunta si permite la depuración para SmartDeck: hay que marcar «Permitir siempre»."
-                    )
+                    Paragraph(stringResource(R.string.bridge_info))
                 }
             }
         }

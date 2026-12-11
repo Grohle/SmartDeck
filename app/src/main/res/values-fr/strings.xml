@@ -1,0 +1,233 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Onglets et titres -->
+    <string name="app_deck">SmartDeck</string>
+    <string name="app_lupa">Lupa</string>
+    <string name="app_ram">RAM</string>
+    <string name="app_status">État</string>
+
+    <!-- Deck : bureau -->
+    <string name="st_desktop">Bureau</string>
+    <string name="desktop_mode">Mode bureau</string>
+    <string name="desktop_mode_sum">Toutes les apps en fenêtres, avec un dock. Jusqu\'à 4 fenêtres à la fois</string>
+    <string name="saved_bridge_pending">Enregistré. HyperOS l\'appliquera dès que le pont démarre (SmartDeck s\'en occupe)</string>
+
+    <!-- Deck : écran externe -->
+    <string name="st_external">Écran externe</string>
+    <string name="external_desktop">Bureau sur les écrans externes</string>
+    <string name="external_desktop_sum">Quand un écran est branché (câble ou sans fil), il reçoit sa propre barre des tâches et les apps s\'y ouvrent en fenêtres au lieu de dupliquer la tablette</string>
+    <string name="displays_connected">Écrans connectés</string>
+    <string name="displays_none">Aucun</string>
+    <string name="cast_connect">Connecter un écran sans fil</string>
+    <string name="cast_connect_sum">Ouvre les réglages de diffusion d\'écran du système (Miracast)</string>
+    <string name="cast_missing">Ce système n\'expose pas les réglages de diffusion</string>
+    <string name="touch_panel">Pavé tactile</string>
+    <string name="touch_panel_sum">Utilise la tablette comme souris de l\'écran</string>
+    <string name="pointer_monitor">Souris physique : sur l\'écran</string>
+    <string name="pointer_tablet">Souris physique : sur la tablette</string>
+    <string name="pointer_toggle_sum">Touchez pour changer. Elle change aussi toute seule quand le curseur franchit le bord</string>
+    <string name="side_right">L\'écran est à droite</string>
+    <string name="side_left">L\'écran est à gauche</string>
+    <string name="placement">Placement</string>
+    <string name="placement_sum">Bord par lequel le curseur passe d\'un écran à l\'autre</string>
+    <string name="simulated_display">Écran externe simulé</string>
+    <string name="simulated_display_sum">Affiche un écran de test dans un cadre, pour essayer sans câble</string>
+    <string name="external_needs_bridge">Le curseur de l\'écran et le pavé tactile ont besoin du pont. Le pont n\'est pas en marche : voir État › Pont</string>
+    <string name="no_bridge">Le pont n\'est pas en marche : voir État › Pont</string>
+
+    <!-- Deck : apparence du bureau externe -->
+    <string name="st_external_look">Apparence du bureau externe</string>
+    <string name="ui_size">Taille de l\'interface</string>
+    <string name="ui_size_sum">Calculée selon la résolution de chaque écran ; 100 % équivaut à un PC en 1080p</string>
+    <string name="wallpaper">Fond d\'écran</string>
+    <string name="wallpaper_custom">Image personnelle…</string>
+    <string name="wallpaper_read_fail">Impossible de lire cette image</string>
+    <string name="accent">Couleur d\'accentuation</string>
+    <string name="accent_blue">Bleu</string>
+    <string name="accent_green">Vert</string>
+    <string name="accent_orange">Orange</string>
+    <string name="accent_pink">Rose</string>
+    <string name="accent_violet">Violet</string>
+    <string name="accent_gray">Gris</string>
+    <string name="bar_position">Position de la barre des tâches</string>
+    <string name="bar_bottom">En bas</string>
+    <string name="bar_top">En haut</string>
+    <string name="bar_icons">Icônes de la barre</string>
+    <string name="bar_left">À gauche</string>
+    <string name="bar_centered">Centrées</string>
+    <string name="bar_size">Taille de la barre</string>
+    <string name="bar_compact">Compacte</string>
+    <string name="bar_normal">Normale</string>
+    <string name="bar_large">Grande</string>
+    <string name="window_buttons">Barre de titre sur les fenêtres</string>
+    <string name="window_buttons_sum">Pour les déplacer, les réduire, maximiser et fermer. Glissez vers un bord pour l\'ajuster à la moitié de l\'écran</string>
+    <string name="hide_gesture_line">Masquer la ligne de gestes avec un écran</string>
+    <string name="hide_gesture_line_sum">La ligne inférieure d\'HyperOS se peindrait sur la barre des tâches. Débrancher l\'écran restaure votre réglage</string>
+    <string name="desktop_icons">Icônes sur le bureau</string>
+    <string name="desktop_icons_sum">Ajoutées depuis le menu démarrer de l\'écran ; appui long pour retirer</string>
+    <string name="max_resolution">Forcer la résolution maximale</string>
+    <string name="max_resolution_sum">Par défaut, le mode négocié par l\'écran est utilisé. Activez-le s\'il monte en dessous de ses capacités</string>
+
+    <!-- Mosaïques -->
+    <string name="st_tiling">Mosaïque des fenêtres ouvertes</string>
+    <string name="tile_auto">Automatique</string>
+    <string name="tile_auto_sum">Répartit selon le nombre de fenêtres</string>
+    <string name="layout_full">Maximiser</string>
+    <string name="layout_cols2">2 moitiés</string>
+    <string name="layout_cols3">3 colonnes</string>
+    <string name="layout_main_stack">1 grande + 2 empilées</string>
+    <string name="layout_center_wide">Centre large + 2 côtés</string>
+    <string name="layout_grid4">Grille 2×2</string>
+
+    <!-- Espaces -->
+    <string name="st_spaces">Espaces</string>
+    <string name="spaces_intro">Un espace enregistre plusieurs apps et leur mosaïque pour les ouvrir ensemble d\'un seul geste : trois tâches en parallèle.</string>
+    <string name="space_new">Nouvel espace</string>
+    <string name="space_new_sum">Choisissez jusqu\'à 4 apps et une mosaïque</string>
+    <string name="space_edit">Modifier l\'espace</string>
+    <string name="space_layout">Mosaïque</string>
+    <string name="space_picked">Apps choisies</string>
+    <string name="space_picked_value">%1$d sur %2$d</string>
+    <string name="space_slot">Emplacement %1$d</string>
+    <string name="space_apps_order">Apps (dans l\'ordre où vous les cochez)</string>
+    <string name="edit">Modifier</string>
+    <string name="delete">Supprimer</string>
+    <string name="shortcut">Raccourci</string>
+    <string name="shortcut_fail">Le launcher ne prend pas en charge les raccourcis</string>
+    <string name="cancel">Annuler</string>
+    <string name="save">Enregistrer</string>
+    <string name="close">Fermer</string>
+
+    <!-- Réglage -->
+    <string name="st_tuning">Réglage</string>
+    <string name="dock_reserve">Place pour le dock</string>
+    <string name="dock_reserve_sum">Marge inférieure respectée par la mosaïque</string>
+    <string name="dock_none">Aucune (fenêtres jusqu\'en bas)</string>
+    <string name="dock_small">Petite</string>
+    <string name="dock_normal">Normale</string>
+    <string name="dock_large">Grande</string>
+    <string name="clean_before_space">Libérer la RAM en ouvrant un espace</string>
+    <string name="clean_before_space_sum">Ferme les processus en cache avant de lancer les apps</string>
+
+    <!-- Mise à jour -->
+    <string name="st_update">Mise à jour</string>
+    <string name="version_installed">Version installée</string>
+    <string name="update_now">Chercher et installer la dernière</string>
+    <string name="update_now_sum">Télécharge l\'APK publiée sur github.com/Grohle/SmartDeck et l\'installe par-dessus, sans perdre de données</string>
+
+    <!-- Raccourcis clavier -->
+    <string name="st_hotkeys">Raccourcis clavier</string>
+    <string name="hk_lupa">Lupa</string>
+    <string name="hk_tile">Mosaïque automatique</string>
+    <string name="hk_grid">Grille 2×2</string>
+    <string name="hk_half">Fenêtre sur la moitié de l\'écran</string>
+    <string name="hk_column">Fenêtre sur une colonne</string>
+    <string name="hk_max">Maximiser la fenêtre</string>
+    <string name="hk_pointer">Souris vers l\'écran / vers la tablette</string>
+    <string name="hk_panel">Pavé tactile</string>
+    <string name="hk_desktop">Afficher le bureau de l\'écran</string>
+    <string name="hk_minimize">Réduire la fenêtre</string>
+    <string name="hk_close">Fermer la fenêtre</string>
+    <string name="hotkeys">Raccourcis clavier</string>
+
+    <!-- Lupa -->
+    <string name="st_home_gestures">Gestes sur l\'écran d\'accueil</string>
+    <string name="lupa_on_down">Lupa en glissant vers le bas</string>
+    <string name="lupa_on_down_sum">Comme sur un iPad. Les notifications descendent toujours depuis la barre d\'état</string>
+    <string name="lupa_on_up">Lupa en glissant vers le haut</string>
+    <string name="lupa_on_up_sum">Remplace la recherche Google sur ce geste</string>
+    <string name="google_on_up">Recherche Google en glissant vers le haut</string>
+    <string name="google_on_up_active">Activée (comportement d\'usine)</string>
+    <string name="google_on_up_inactive">Désactivée</string>
+    <string name="lupa_needs_bridge">Les gestes de la Lupa sont détectés par le pont. Le pont n\'est pas en marche : voir État › Pont</string>
+    <string name="st_search">Recherche</string>
+    <string name="search_engine">Chercher sur le web avec</string>
+    <string name="search_engine_sum">Lupa ne se connecte pas à Internet : elle ouvre la recherche dans votre navigateur</string>
+    <string name="search_files">Chercher des fichiers</string>
+    <string name="state_active">Actif</string>
+    <string name="needs_bridge">Nécessite le pont</string>
+    <string name="needs_bridge_pl">Nécessitent le pont</string>
+    <string name="active_bridge">Actif (via le pont)</string>
+    <string name="active_bridge_pl">Actifs (via le pont)</string>
+    <string name="open_lupa">Ouvrir Lupa</string>
+    <string name="open_lupa_sum">Aussi avec Alt + Espace, ou depuis son icône</string>
+    <string name="st_search_scope">Ce qu\'elle cherche</string>
+    <string name="search_scope">Apps, réglages système, fichiers par nom, calculs (12,5*4+3), actions SmartDeck (mosaïque, libérer la RAM, mode bureau) et recherche web. Champ vide : elle propose vos apps récentes. Flèches et Entrée marchent au clavier physique.</string>
+
+    <!-- RAM -->
+    <string name="st_memory">Mémoire</string>
+    <string name="mem_used">Utilisée</string>
+    <string name="mem_used_value">%1$s sur %2$s</string>
+    <string name="mem_avail">Disponible</string>
+    <string name="mem_zram">Compressée (zram)</string>
+    <string name="st_free">Libérer</string>
+    <string name="clean_soft">Nettoyage léger</string>
+    <string name="clean_soft_sum">Ne ferme que les processus en cache. N\'interrompt rien</string>
+    <string name="clean_deep">Nettoyage profond</string>
+    <string name="clean_deep_sum">Arrête les apps en arrière-plan non protégées. Respecte la musique, le VPN et ce qui est affiché</string>
+    <string name="clean_compact">Compresser au lieu de fermer</string>
+    <string name="clean_compact_sum">Déplace vers zram la mémoire des apps au repos. Elles restent ouvertes</string>
+    <string name="ram_freed">%1$s libérés</string>
+    <string name="ram_nothing">Rien à libérer</string>
+    <string name="ram_deep_done">%1$d apps arrêtées</string>
+    <string name="ram_no_change">sans changement notable</string>
+    <string name="ram_compacted_more">Compressé : %1$s de plus disponibles</string>
+    <string name="ram_compacted">Compressé</string>
+    <string name="ram_bridge_only">Sans le pont, seul le nettoyage léger est disponible. Le pont n\'est pas en marche : voir État › Pont</string>
+    <string name="st_in_memory">Apps en mémoire</string>
+    <string name="ram_needs_bridge">Android ne permet de lire la mémoire des autres apps qu\'avec le pont actif.</string>
+    <string name="state_foreground">au premier plan</string>
+    <string name="state_visible">active (visible ou avec service)</string>
+    <string name="state_service">service en arrière-plan</string>
+    <string name="state_background">en arrière-plan</string>
+    <string name="state_cached">en cache</string>
+    <string name="ram_protected">protégée</string>
+    <string name="ram_protect">Protéger</string>
+    <string name="ram_unprotect">Déprotéger</string>
+    <string name="ram_app_closed">%1$s fermée</string>
+    <string name="ram_protect_info">Protéger une app : SmartDeck ne la ferme pas, elle résiste au nettoyeur d\'HyperOS (après redémarrage) et échappe à l\'optimisation de batterie.</string>
+
+    <!-- État -->
+    <string name="st_permissions">Autorisations</string>
+    <string name="perm_settings">Modifier les réglages système</string>
+    <string name="granted">Accordée</string>
+    <string name="missing">Manquante</string>
+    <string name="st_bridge">Pont</string>
+    <string name="state">État</string>
+    <string name="connected">Connecté</string>
+    <string name="inactive">Inactif</string>
+    <string name="bridge_auto">Le démarrer et le réparer seul</string>
+    <string name="bridge_auto_sum">L\'app se connecte au service de débogage de la tablette elle-même, sans PC. Elle utilise le « Débogage sans fil » d\'Android, qu\'elle allume d\'elle-même quand il y a du Wi‑Fi</string>
+    <string name="bridge_start_now">Démarrer le pont maintenant</string>
+    <string name="bridge_manual">manuel</string>
+    <string name="bridge_info">Le pont est un petit processus avec les pouvoirs adb : il réorganise les fenêtres, envoie le curseur vers l\'écran, choisit la sortie audio, lit la mémoire des apps, cherche des fichiers et écoute les raccourcis clavier. Android le ferme à chaque redémarrage de son service de débogage (au reboot ou quand l\'USB‑C change) ; SmartDeck le relance. La première fois, Android demande d\'autoriser le débogage pour SmartDeck : cochez « Toujours autoriser ».</string>
+
+    <!-- Pavé tactile -->
+    <string name="pad_title">Pavé tactile</string>
+    <string name="pad_hint">un doigt déplace · toucher = clic · deux doigts défilent · toucher à deux = clic droit</string>
+    <string name="pad_full">Plein écran</string>
+    <string name="pad_half">Laisser la place au clavier</string>
+    <string name="pad_left_click">Clic gauche</string>
+    <string name="pad_right_click">Clic droit</string>
+    <string name="pad_no_overlay">Il manque l\'autorisation d\'afficher par-dessus les autres apps</string>
+    <string name="pad_need_display">Connectez d\'abord un écran externe</string>
+    <string name="pad_need_bridge">Le pont n\'est pas en marche ; SmartDeck essaie de le démarrer</string>
+    <string name="pad_unidentified">Impossible d\'identifier l\'écran externe</string>
+    <string name="pad_assoc_fail">Impossible de diriger le curseur : %1$s</string>
+    <string name="pad_create_fail">Impossible de créer la souris virtuelle : %1$s</string>
+
+    <!-- Mise à jour -->
+    <string name="upd_checking">Recherche de mises à jour…</string>
+    <string name="upd_github_fail">Impossible de joindre GitHub (pas de connexion ?)</string>
+    <string name="upd_uptodate">Vous êtes à jour : %1$s</string>
+    <string name="upd_downloading">Téléchargement de %1$s…</string>
+    <string name="upd_download_fail">Impossible de télécharger l\'APK</string>
+    <string name="upd_grant_first">Autorisez SmartDeck à installer des apps inconnues, puis touchez à nouveau</string>
+    <string name="upd_install_fail">Impossible de démarrer l\'installation : %1$s</string>
+    <string name="upd_installed">Mise à jour installée</string>
+    <string name="upd_install_error">Échec de l\'installation : %1$s</string>
+
+    <!-- Notifications -->
+    <string name="notif_external_title">Écran externe connecté</string>
+    <string name="notif_external_text">Touchez pour utiliser la tablette comme pavé tactile et clavier</string>
+</resources>

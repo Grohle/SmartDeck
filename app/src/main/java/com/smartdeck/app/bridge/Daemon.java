@@ -1186,8 +1186,11 @@ public final class Daemon {
                                 count = 0;
                                 long dt = System.currentTimeMillis() - t0;
                                 IBinder app = appBinder;
-                                boolean fingers = pad ? most == 2 : most == 1;
-                                if (fingers && haveX && haveY && dt < 700 && app != null) {
+                                // En el panel tactil se admiten dos dedos (o tres, si la palma
+                                // roza) y un gesto mas largo: las fundas son pequenas y los
+                                // deslizamientos duran mas que en la pantalla.
+                                boolean fingers = pad ? most >= 2 && most <= 3 : most == 1;
+                                if (fingers && haveX && haveY && dt < (pad ? 1000 : 700) && app != null) {
                                     double dx = Math.abs(x - x0) / (double) maxX;
                                     double dy = Math.abs(y - y0) / (double) maxY;
                                     if (dx > 0.05 || dy > 0.05) {

@@ -1,0 +1,232 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 标签页与页面标题 -->
+    <string name="app_deck">SmartDeck</string>
+    <string name="app_lupa">放大镜</string>
+    <string name="app_ram">RAM</string>
+    <string name="app_status">状态</string>
+
+    <!-- Deck：桌面 -->
+    <string name="st_desktop">桌面</string>
+    <string name="desktop_mode">桌面模式</string>
+    <string name="desktop_mode_sum">所有应用都以窗口运行，带程序坞。最多同时 4 个窗口</string>
+    <string name="saved_bridge_pending">已保存。桥接启动后 HyperOS 即会生效（SmartDeck 正在尝试）</string>
+
+    <!-- Deck：外接屏幕 -->
+    <string name="st_external">外接屏幕</string>
+    <string name="external_desktop">在外接屏幕上显示桌面</string>
+    <string name="external_desktop_sum">连接显示器（有线或无线）后，它会拥有自己的任务栏，应用以窗口在屏幕上打开，而不是镜像平板</string>
+    <string name="displays_connected">已连接的屏幕</string>
+    <string name="displays_none">无</string>
+    <string name="cast_connect">连接无线屏幕</string>
+    <string name="cast_connect_sum">打开系统的屏幕投放设置（Miracast）</string>
+    <string name="cast_missing">此系统未开放投屏设置</string>
+    <string name="touch_panel">触摸板</string>
+    <string name="touch_panel_sum">把平板当作显示器的鼠标</string>
+    <string name="pointer_monitor">物理鼠标：在显示器</string>
+    <string name="pointer_tablet">物理鼠标：在平板</string>
+    <string name="pointer_toggle_sum">点按即可切换；光标移到屏幕边缘时也会自动切换</string>
+    <string name="side_right">显示器在右边</string>
+    <string name="side_left">显示器在左边</string>
+    <string name="placement">摆放位置</string>
+    <string name="placement_sum">光标在两块屏幕之间穿越的边缘</string>
+    <string name="simulated_display">模拟外接屏幕</string>
+    <string name="simulated_display_sum">在一个框里显示测试显示器，不用连线即可体验</string>
+    <string name="external_needs_bridge">显示器的指针和触摸板需要桥接。桥接未运行：见 状态 › 桥接</string>
+    <string name="no_bridge">桥接未运行：见 状态 › 桥接</string>
+
+    <!-- Deck：外接桌面的外观 -->
+    <string name="st_external_look">外接桌面外观</string>
+    <string name="ui_size">界面大小</string>
+    <string name="ui_size_sum">按每台显示器的分辨率计算；100 % 相当于 1080p 的电脑</string>
+    <string name="wallpaper">壁纸</string>
+    <string name="wallpaper_custom">自定义图片…</string>
+    <string name="wallpaper_read_fail">无法读取该图片</string>
+    <string name="accent">强调色</string>
+    <string name="accent_blue">蓝色</string>
+    <string name="accent_green">绿色</string>
+    <string name="accent_orange">橙色</string>
+    <string name="accent_pink">粉色</string>
+    <string name="accent_violet">紫色</string>
+    <string name="accent_gray">灰色</string>
+    <string name="bar_position">任务栏位置</string>
+    <string name="bar_bottom">下方</string>
+    <string name="bar_top">上方</string>
+    <string name="bar_icons">任务栏图标</string>
+    <string name="bar_left">靠左</string>
+    <string name="bar_centered">居中</string>
+    <string name="bar_size">任务栏大小</string>
+    <string name="bar_compact">紧凑</string>
+    <string name="bar_normal">标准</string>
+    <string name="bar_large">大</string>
+    <string name="window_buttons">窗口标题栏</string>
+    <string name="window_buttons_sum">拖动移动窗口，并可最小化、最大化、关闭。拖到边缘可吸附为半屏</string>
+    <string name="hide_gesture_line">连接显示器时隐藏手势条</string>
+    <string name="hide_gesture_line_sum">否则 HyperOS 的底部手势条会画在任务栏上。拔掉显示器后会恢复原设置</string>
+    <string name="desktop_icons">桌面图标</string>
+    <string name="desktop_icons_sum">从显示器的开始菜单添加；长按可移除</string>
+    <string name="max_resolution">强制最高分辨率</string>
+    <string name="max_resolution_sum">默认使用显示器协商出的模式。若达不到其支持的最高值，请打开此项</string>
+
+    <!-- 窗口排布 -->
+    <string name="st_tiling">已打开窗口的排布</string>
+    <string name="tile_auto">自动</string>
+    <string name="tile_auto_sum">按窗口数量自动分配</string>
+    <string name="layout_full">最大化</string>
+    <string name="layout_cols2">两半</string>
+    <string name="layout_cols3">三列</string>
+    <string name="layout_main_stack">1 大 + 2 叠放</string>
+    <string name="layout_center_wide">宽中 + 两侧</string>
+    <string name="layout_grid4">2×2 网格</string>
+
+    <!-- 空间 -->
+    <string name="st_spaces">空间</string>
+    <string name="spaces_intro">空间保存多个应用及其排布，点一下即可一起打开：三件事并行。</string>
+    <string name="space_new">新建空间</string>
+    <string name="space_new_sum">最多选 4 个应用和一种排布</string>
+    <string name="space_edit">编辑空间</string>
+    <string name="space_layout">排布</string>
+    <string name="space_picked">已选应用</string>
+    <string name="space_picked_value">%1$d / %2$d</string>
+    <string name="space_slot">第 %1$d 格</string>
+    <string name="space_apps_order">应用（按勾选顺序）</string>
+    <string name="edit">编辑</string>
+    <string name="delete">删除</string>
+    <string name="shortcut">快捷方式</string>
+    <string name="shortcut_fail">此启动器不支持快捷方式</string>
+    <string name="cancel">取消</string>
+    <string name="save">保存</string>
+    <string name="close">关闭</string>
+
+    <!-- 调整 -->
+    <string name="st_tuning">调整</string>
+    <string name="dock_reserve">程序坞预留</string>
+    <string name="dock_reserve_sum">排布时留出的底部边距</string>
+    <string name="dock_none">不预留（窗口到底）</string>
+    <string name="dock_small">小</string>
+    <string name="dock_normal">标准</string>
+    <string name="dock_large">大</string>
+    <string name="clean_before_space">打开空间时清理内存</string>
+    <string name="clean_before_space_sum">启动应用前先关闭缓存进程</string>
+
+    <!-- 更新 -->
+    <string name="st_update">更新</string>
+    <string name="version_installed">已安装版本</string>
+    <string name="update_now">查找并安装最新版</string>
+    <string name="update_now_sum">下载发布在 github.com/Grohle/SmartDeck 的 APK 并覆盖安装，不丢数据</string>
+
+    <!-- 快捷键 -->
+    <string name="st_hotkeys">键盘快捷键</string>
+    <string name="hk_lupa">放大镜</string>
+    <string name="hk_tile">自动排布</string>
+    <string name="hk_grid">2×2 网格</string>
+    <string name="hk_half">窗口到半屏</string>
+    <string name="hk_column">窗口到一列</string>
+    <string name="hk_max">最大化窗口</string>
+    <string name="hk_pointer">鼠标去显示器 / 回平板</string>
+    <string name="hk_panel">触摸板</string>
+    <string name="hk_desktop">显示显示器桌面</string>
+    <string name="hk_minimize">最小化窗口</string>
+    <string name="hk_close">关闭窗口</string>
+    <string name="hotkeys">键盘快捷键</string>
+
+    <!-- 放大镜 -->
+    <string name="st_home_gestures">主屏手势</string>
+    <string name="lupa_on_down">下滑打开放大镜</string>
+    <string name="lupa_on_down_sum">像 iPad 一样。通知仍可从状态栏下拉</string>
+    <string name="lupa_on_up">上滑打开放大镜</string>
+    <string name="lupa_on_up_sum">取代该手势原本的 Google 搜索</string>
+    <string name="google_on_up">上滑打开 Google 搜索</string>
+    <string name="google_on_up_active">已启用（出厂行为）</string>
+    <string name="google_on_up_inactive">已停用</string>
+    <string name="lupa_needs_bridge">放大镜的手势由桥接检测。桥接未运行：见 状态 › 桥接</string>
+    <string name="st_search">搜索</string>
+    <string name="search_engine">网页搜索引擎</string>
+    <string name="search_engine_sum">放大镜不联网：在浏览器里打开搜索</string>
+    <string name="search_files">搜索文件</string>
+    <string name="state_active">可用</string>
+    <string name="needs_bridge">需要桥接</string>
+    <string name="needs_bridge_pl">需要桥接</string>
+    <string name="active_bridge">可用（经桥接）</string>
+    <string name="active_bridge_pl">可用（经桥接）</string>
+    <string name="open_lupa">打开放大镜</string>
+    <string name="open_lupa_sum">也可用 Alt + 空格，或点它的图标</string>
+    <string name="st_search_scope">能搜什么</string>
+    <string name="search_scope">应用、系统设置、按名称搜文件、算式（12.5*4+3）、SmartDeck 操作（排布、清理内存、桌面模式）和网页搜索。输入框为空时推荐最近用过的应用。方向键和回车配合物理键盘使用。</string>
+
+    <!-- 内存 -->
+    <string name="st_memory">内存</string>
+    <string name="mem_used">已使用</string>
+    <string name="mem_used_value">%1$s / %2$s</string>
+    <string name="mem_avail">可用</string>
+    <string name="mem_zram">已压缩（zram）</string>
+    <string name="st_free">释放</string>
+    <string name="clean_soft">轻度清理</string>
+    <string name="clean_soft_sum">只关闭缓存进程，不影响任何东西</string>
+    <string name="clean_deep">深度清理</string>
+    <string name="clean_deep_sum">停止未受保护的后台应用。保留音乐、VPN 和当前显示的内容</string>
+    <string name="clean_compact">压缩而不关闭</string>
+    <string name="clean_compact_sum">把闲置应用的内存移入 zram，它们保持打开</string>
+    <string name="ram_freed">已释放 %1$s</string>
+    <string name="ram_nothing">没有可释放的内容</string>
+    <string name="ram_deep_done">已停止 %1$d 个应用</string>
+    <string name="ram_no_change">变化不明显</string>
+    <string name="ram_compacted_more">已压缩：多出 %1$s 可用</string>
+    <string name="ram_compacted">已压缩</string>
+    <string name="ram_bridge_only">没有桥接时只能轻度清理。桥接未运行：见 状态 › 桥接</string>
+    <string name="st_in_memory">内存中的应用</string>
+    <string name="ram_needs_bridge">只有在桥接运行时，Android 才允许读取其他应用的内存。</string>
+    <string name="state_foreground">前台</string>
+    <string name="state_visible">活动（可见或带服务）</string>
+    <string name="state_service">后台服务</string>
+    <string name="state_background">后台</string>
+    <string name="state_cached">缓存</string>
+    <string name="ram_protected">受保护</string>
+    <string name="ram_protect">保护</string>
+    <string name="ram_unprotect">取消保护</string>
+    <string name="ram_app_closed">%1$s 已关闭</string>
+    <string name="ram_protect_info">保护一个应用：SmartDeck 不会关闭它，重启后也不受 HyperOS 清理器影响，并豁免电池优化。</string>
+
+    <!-- 状态 -->
+    <string name="st_permissions">权限</string>
+    <string name="perm_settings">修改系统设置</string>
+    <string name="granted">已授予</string>
+    <string name="missing">缺少</string>
+    <string name="st_bridge">桥接</string>
+    <string name="state">状态</string>
+    <string name="connected">已连接</string>
+    <string name="inactive">未运行</string>
+    <string name="bridge_auto">自动启动并自我恢复</string>
+    <string name="bridge_auto_sum">应用连接平板自身的调试服务，无需电脑。它使用 Android 的“无线调试”，有 Wi‑Fi 时会自行开启</string>
+    <string name="bridge_start_now">立即启动桥接</string>
+    <string name="bridge_manual">手动</string>
+    <string name="bridge_info">桥接是一个拥有 adb 权限的小进程：它重排窗口、把指针送到显示器、选择音频输出、读取应用内存、搜索文件并监听键盘快捷键。系统的调试服务重启时（重启平板或更换 USB‑C 设备）Android 会关闭它，SmartDeck 会自动重新拉起。首次使用时，Android 会询问是否允许 SmartDeck 调试：请勾选“一律允许”。</string>
+    <!-- 触摸板 -->
+    <string name="pad_title">触摸板</string>
+    <string name="pad_hint">单指移动 · 轻点 = 单击 · 双指滚动 · 双指轻点 = 右键</string>
+    <string name="pad_full">全屏</string>
+    <string name="pad_half">给键盘留位置</string>
+    <string name="pad_left_click">左键</string>
+    <string name="pad_right_click">右键</string>
+    <string name="pad_no_overlay">缺少“显示在其他应用上层”权限</string>
+    <string name="pad_need_display">请先连接外接屏幕</string>
+    <string name="pad_need_bridge">桥接未运行；SmartDeck 正在尝试启动</string>
+    <string name="pad_unidentified">无法识别外接屏幕</string>
+    <string name="pad_assoc_fail">无法定向指针：%1$s</string>
+    <string name="pad_create_fail">无法创建虚拟鼠标：%1$s</string>
+
+    <!-- 更新 -->
+    <string name="upd_checking">正在检查更新…</string>
+    <string name="upd_github_fail">无法访问 GitHub（无网络连接？）</string>
+    <string name="upd_uptodate">已是最新版本：%1$s</string>
+    <string name="upd_downloading">正在下载 %1$s…</string>
+    <string name="upd_download_fail">无法下载 APK</string>
+    <string name="upd_grant_first">请允许 SmartDeck 安装未知应用，然后再点一次</string>
+    <string name="upd_install_fail">无法开始安装：%1$s</string>
+    <string name="upd_installed">更新已安装</string>
+    <string name="upd_install_error">安装失败：%1$s</string>
+
+    <!-- 通知 -->
+    <string name="notif_external_title">外接屏幕已连接</string>
+    <string name="notif_external_text">点按即可把平板用作触摸板和键盘</string>
+</resources>

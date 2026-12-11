@@ -10,6 +10,7 @@ import android.view.Display
 import android.view.Surface
 import com.smartdeck.app.App
 import com.smartdeck.app.bridge.Bridge
+import com.smartdeck.app.deck.Win
 import com.smartdeck.app.deck.Windows
 import com.smartdeck.app.sys.HomeGesture
 import com.smartdeck.app.sys.Sys
@@ -46,11 +47,12 @@ object HomeSwipe {
         if (pad) {
             // Panel tactil (el del teclado): dos dedos, en vertical. Vale en los dos sentidos,
             // porque segun el ajuste de "desplazamiento natural" arriba y abajo se intercambian.
+            // Umbrales generosos: las fundas son pequenas y sus gestos duran mas que en pantalla.
             val dx = (v[2] - v[0]) / 10000f
             val dy = (v[3] - v[1]) / 10000f
             Log.d("SmartDeck", "panel tactil dx=${"%.2f".format(dx)} dy=${"%.2f".format(dy)} dedos=${v[5]} ms=$duration")
-            if (duration !in 30..650) return
-            if (abs(dy) < 0.16f || abs(dy) < abs(dx) * 1.6f) return
+            if (duration !in 30..900) return
+            if (abs(dy) < 0.10f || abs(dy) < abs(dx) * 1.2f) return
         } else {
             // Del panel (vertical) a la pantalla tal como esta girada ahora.
             fun map(px: Float, py: Float): Pair<Float, Float> = when (display.rotation) {
@@ -75,10 +77,6 @@ object HomeSwipe {
         // launcher_state lo publica el launcher de HyperOS: 1 = pantalla de inicio, 2 = recientes.
         if (Sys.get(app, Table.SYSTEM, "launcher_state") != "1") return
         App.io.execute {
-            // Home a la vista = ninguna app visible en la pantalla de la tablet. Se pregunta al
-            // puente por las ventanas (unos milisegundos) en vez de lanzar un comando del sistema.
-            val wins = Windows.all() ?: return@execute
-            if (wins.any { it.display == Display.DEFAULT_DISPLAY && it.visible }) return@execute
             // Con el panel de avisos o el centro de control desplegados, Home sigue debajo pero el
             // gesto es para cerrarlos: la ventana con el foco ya no es la del launcher.
             val home = app.packageManager.resolveActivity(
@@ -86,7 +84,27 @@ object HomeSwipe {
             )?.activityInfo?.packageName ?: return@execute
             val focus = Bridge.exec("dumpsys window | grep -m1 -E 'mCurrentFocusedWindow|mCurrentFocus='", 1500) ?: return@execute
             if (!focus.contains(home)) return@execute
+            // Un icono del Home puede quedarse con el gesto y arrancar su app al soltar (el
+            // launcher cuenta el deslizamiento como clic). El gesto manda: se cierra lo colado
+            // y la lupa sale igual, con una segunda pasada para las apps tardias en crearse.
+            closeStray()
             main.post { LupaOverlay.show(app) }
+            Thread.sleep(500)
+            closeStray()
+        }
+    }
+
+    /**
+     * Cierra las apps a pantalla completa que hayan quedado sobre el Home al hacer el gesto (el
+     * clic de un icono que se colo). Solo las de pantalla completa: las ventanas que el usuario
+     * tenga abiertas en el modo escritorio se respetan.
+     */
+    private fun closeStray() {
+        val wins = Windows.all() ?: return
+        for (w in wins) {
+            if (w.display == Display.DEFAULT_DISPLAY && w.visible && w.mode == Win.FULLSCREEN) {
+                Bridge.wm("close ${w.taskId}")
+            }
         }
     }
 }

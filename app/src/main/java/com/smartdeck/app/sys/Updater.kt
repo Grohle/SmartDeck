@@ -11,6 +11,7 @@ import android.provider.Settings
 import android.widget.Toast
 import androidx.core.content.IntentCompat
 import com.smartdeck.app.App
+import com.smartdeck.app.R
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
@@ -35,21 +36,21 @@ object Updater {
             "?"
         }
 
-    /** Busca, descarga e instala la ultima version publicada. El avance va en toasts. */
+    /** Busca, descarga e instala la ultima version. El avance va en toasts. */
     fun update(ctx: Context) = App.io.execute {
         val app = ctx.applicationContext
-        say(app, "Buscando actualizaciones…")
-        val latest = latest() ?: return@execute say(app, "No se pudo consultar GitHub (¿sin conexión?)")
+        say(app, app.getString(R.string.upd_checking))
+        val latest = latest() ?: return@execute say(app, app.getString(R.string.upd_github_fail))
         val installed = current(app)
         // Distinta version = actualizar. Vale tambien para saltos como el de la 1.0 previa a esta
         // numeracion (Android siempre exige que el versionCode no baje, y aqui nunca baja).
-        if (latest.first == installed) return@execute say(app, "Ya tienes la última: $installed")
-        say(app, "Descargando ${latest.first}…")
+        if (latest.first == installed) return@execute say(app, app.getString(R.string.upd_uptodate, installed))
+        say(app, app.getString(R.string.upd_downloading, latest.first))
         val file = download(latest.second, File(app.cacheDir, "smartdeck-${latest.first}.apk"))
-            ?: return@execute say(app, "No se pudo descargar la APK")
+            ?: return@execute say(app, app.getString(R.string.upd_download_fail))
         if (!app.packageManager.canRequestPackageInstalls()) {
             // Una sola vez: permitir que SmartDeck instale APKs (fuentes desconocidas).
-            say(app, "Permite instalar apps desconocidas a SmartDeck y vuelve a pulsar")
+            say(app, app.getString(R.string.upd_grant_first))
             try {
                 app.startActivity(
                     Intent(
@@ -116,7 +117,7 @@ object Updater {
             session.commit(status.intentSender)
             session.close()
         } catch (t: Throwable) {
-            say(ctx, "No se pudo iniciar la instalación: $t")
+            say(ctx, ctx.getString(R.string.upd_install_fail, t))
         }
     }
 
@@ -141,10 +142,10 @@ class UpdateReceiver : BroadcastReceiver() {
                 }
             }
             PackageInstaller.STATUS_SUCCESS ->
-                Toast.makeText(ctx, "Actualización instalada", Toast.LENGTH_LONG).show()
+                Toast.makeText(ctx, ctx.getString(R.string.upd_installed), Toast.LENGTH_LONG).show()
             else -> Toast.makeText(
                 ctx,
-                "No se pudo instalar: " + intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE),
+                ctx.getString(R.string.upd_install_error, intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)),
                 Toast.LENGTH_LONG,
             ).show()
         }

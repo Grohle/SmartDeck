@@ -37,14 +37,19 @@ is only needed to install the APK the first time.
 
 ## What it does
 
+- **Lupa** — a launcher over everything. Swipe up from the home screen and
+  it slides in over the wallpaper: the launcher never reloads, because the
+  gesture is detected by the bridge at the raw-input level — it works even
+  when it starts on an app icon (the stray icon tap is dismissed), and from
+  the keyboard case's touchpad with a two-finger vertical swipe. Or press
+  `Alt+Space`. It searches apps, system settings, files by name,
+  calculations (`12.5*4+3`), SmartDeck actions and the web, with
+  most-used-first suggestions; arrows and Enter work with a physical
+  keyboard.
 - **Deck** — HyperOS desktop mode on demand (quick-settings tile), saved
   **spaces** (a set of apps relaunched in one tap, optionally after a RAM
   clean), **window tiling** (halves, thirds, 2×2, "one big + two stacked",
   snap of the focused window by hotkey) and a dock that respects the mosaic.
-- **Lupa** — a launcher over everything: swipe up from the home screen (the
-  gesture is detected by the bridge at the raw input level, so the launcher
-  never blinks) or `Alt+Space`; search apps, jump into SmartDeck screens,
-  with most-used-first suggestions.
 - **Desktop on an external display** — when a monitor is connected, it stops
   being a mirror and becomes a desktop: wallpaper and icons, a **taskbar with
   tray and clock**, and apps in **real-size windows with caption bars**
@@ -72,6 +77,8 @@ is only needed to install the APK the first time.
   repo, downloads the APK and hands it to the system installer. Same signing
   key, so it installs on top without losing data, and the bridge picks up the
   new code when it restarts.
+- **Four languages** — Spanish (default), English, French and Chinese,
+  following the tablet's language automatically.
 
 ## Requirements
 

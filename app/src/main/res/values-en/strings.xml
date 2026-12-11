@@ -1,0 +1,233 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Tabs and page titles -->
+    <string name="app_deck">SmartDeck</string>
+    <string name="app_lupa">Lupa</string>
+    <string name="app_ram">RAM</string>
+    <string name="app_status">Status</string>
+
+    <!-- Deck: desktop -->
+    <string name="st_desktop">Desktop</string>
+    <string name="desktop_mode">Desktop mode</string>
+    <string name="desktop_mode_sum">Every app in a window, with a dock. Up to 4 windows at a time</string>
+    <string name="saved_bridge_pending">Saved. HyperOS will apply it as soon as the bridge starts (SmartDeck is working on it)</string>
+
+    <!-- Deck: external display -->
+    <string name="st_external">External display</string>
+    <string name="external_desktop">Desktop on external displays</string>
+    <string name="external_desktop_sum">When a monitor is connected (cable or wireless) it gets its own taskbar, and apps open there in windows instead of mirroring the tablet</string>
+    <string name="displays_connected">Connected displays</string>
+    <string name="displays_none">None</string>
+    <string name="cast_connect">Connect a wireless display</string>
+    <string name="cast_connect_sum">Opens the system screen cast settings (Miracast)</string>
+    <string name="cast_missing">This system does not expose the cast settings</string>
+    <string name="touch_panel">Touch panel</string>
+    <string name="touch_panel_sum">Use the tablet as the monitor\'s mouse</string>
+    <string name="pointer_monitor">Physical mouse: on the monitor</string>
+    <string name="pointer_tablet">Physical mouse: on the tablet</string>
+    <string name="pointer_toggle_sum">Tap to switch. It also switches by itself when the cursor crosses the edge</string>
+    <string name="side_right">The monitor is on the right</string>
+    <string name="side_left">The monitor is on the left</string>
+    <string name="placement">Placement</string>
+    <string name="placement_sum">Edge the pointer crosses to move between screens</string>
+    <string name="simulated_display">Simulated external display</string>
+    <string name="simulated_display_sum">Shows a test monitor in a box, to try it without a cable</string>
+    <string name="external_needs_bridge">The monitor\'s pointer and the touch panel need the bridge. The bridge is not running: see Status › Bridge</string>
+    <string name="no_bridge">The bridge is not running: see Status › Bridge</string>
+
+    <!-- Deck: external desktop look -->
+    <string name="st_external_look">External desktop appearance</string>
+    <string name="ui_size">Interface size</string>
+    <string name="ui_size_sum">Computed from each monitor\'s resolution; 100 % matches a 1080p PC</string>
+    <string name="wallpaper">Wallpaper</string>
+    <string name="wallpaper_custom">Own image…</string>
+    <string name="wallpaper_read_fail">Could not read that image</string>
+    <string name="accent">Accent colour</string>
+    <string name="accent_blue">Blue</string>
+    <string name="accent_green">Green</string>
+    <string name="accent_orange">Orange</string>
+    <string name="accent_pink">Pink</string>
+    <string name="accent_violet">Violet</string>
+    <string name="accent_gray">Grey</string>
+    <string name="bar_position">Taskbar position</string>
+    <string name="bar_bottom">Bottom</string>
+    <string name="bar_top">Top</string>
+    <string name="bar_icons">Taskbar icons</string>
+    <string name="bar_left">Left-aligned</string>
+    <string name="bar_centered">Centred</string>
+    <string name="bar_size">Taskbar size</string>
+    <string name="bar_compact">Compact</string>
+    <string name="bar_normal">Normal</string>
+    <string name="bar_large">Large</string>
+    <string name="window_buttons">Title bar on windows</string>
+    <string name="window_buttons_sum">To drag them around, and minimize, maximize and close. Drag to an edge to snap to half the screen</string>
+    <string name="hide_gesture_line">Hide the gesture line with a monitor</string>
+    <string name="hide_gesture_line_sum">HyperOS would paint its bottom line over the taskbar. Unplugging the monitor restores what you had</string>
+    <string name="desktop_icons">Icons on the desktop</string>
+    <string name="desktop_icons_sum">Added from the monitor\'s start menu; long-press to remove</string>
+    <string name="max_resolution">Force the highest resolution</string>
+    <string name="max_resolution_sum">By default the monitor\'s negotiated mode is used. Turn this on if it comes up below what it supports</string>
+
+    <!-- Tiling -->
+    <string name="st_tiling">Tiling of the open windows</string>
+    <string name="tile_auto">Automatic</string>
+    <string name="tile_auto_sum">Distributes them according to how many there are</string>
+    <string name="layout_full">Maximize</string>
+    <string name="layout_cols2">2 halves</string>
+    <string name="layout_cols3">3 columns</string>
+    <string name="layout_main_stack">1 large + 2 stacked</string>
+    <string name="layout_center_wide">Wide centre + 2 sides</string>
+    <string name="layout_grid4">2×2 grid</string>
+
+    <!-- Spaces -->
+    <string name="st_spaces">Spaces</string>
+    <string name="spaces_intro">A space stores several apps and their tiling to open them together with one tap: three tasks in parallel.</string>
+    <string name="space_new">New space</string>
+    <string name="space_new_sum">Pick up to 4 apps and a tiling</string>
+    <string name="space_edit">Edit space</string>
+    <string name="space_layout">Tiling</string>
+    <string name="space_picked">Chosen apps</string>
+    <string name="space_picked_value">%1$d of %2$d</string>
+    <string name="space_slot">Slot %1$d</string>
+    <string name="space_apps_order">Apps (in the order you mark them)</string>
+    <string name="edit">Edit</string>
+    <string name="delete">Delete</string>
+    <string name="shortcut">Shortcut</string>
+    <string name="shortcut_fail">The launcher does not support shortcuts</string>
+    <string name="cancel">Cancel</string>
+    <string name="save">Save</string>
+    <string name="close">Close</string>
+
+    <!-- Tuning -->
+    <string name="st_tuning">Tuning</string>
+    <string name="dock_reserve">Room for the dock</string>
+    <string name="dock_reserve_sum">Bottom margin the tiling keeps clear</string>
+    <string name="dock_none">None (windows reach the bottom)</string>
+    <string name="dock_small">Small</string>
+    <string name="dock_normal">Normal</string>
+    <string name="dock_large">Large</string>
+    <string name="clean_before_space">Free RAM when opening a space</string>
+    <string name="clean_before_space_sum">Closes cached processes before launching the apps</string>
+
+    <!-- Update -->
+    <string name="st_update">Update</string>
+    <string name="version_installed">Installed version</string>
+    <string name="update_now">Find and install the latest</string>
+    <string name="update_now_sum">Downloads the APK published on github.com/Grohle/SmartDeck and installs it on top, without losing data</string>
+
+    <!-- Hotkeys -->
+    <string name="st_hotkeys">Keyboard shortcuts</string>
+    <string name="hk_lupa">Lupa</string>
+    <string name="hk_tile">Automatic tiling</string>
+    <string name="hk_grid">2×2 grid</string>
+    <string name="hk_half">Window to half the screen</string>
+    <string name="hk_column">Window to a column</string>
+    <string name="hk_max">Maximize window</string>
+    <string name="hk_pointer">Mouse to the monitor / to the tablet</string>
+    <string name="hk_panel">Touch panel</string>
+    <string name="hk_desktop">Show the monitor\'s desktop</string>
+    <string name="hk_minimize">Minimize window</string>
+    <string name="hk_close">Close window</string>
+    <string name="hotkeys">Keyboard shortcuts</string>
+
+    <!-- Lupa -->
+    <string name="st_home_gestures">Gestures on the home screen</string>
+    <string name="lupa_on_down">Lupa on swipe down</string>
+    <string name="lupa_on_down_sum">Like on an iPad. Notifications still come down from the status bar</string>
+    <string name="lupa_on_up">Lupa on swipe up</string>
+    <string name="lupa_on_up_sum">Replaces Google search on that gesture</string>
+    <string name="google_on_up">Google search on swipe up</string>
+    <string name="google_on_up_active">On (factory behaviour)</string>
+    <string name="google_on_up_inactive">Off</string>
+    <string name="lupa_needs_bridge">The Lupa gestures are detected by the bridge. The bridge is not running: see Status › Bridge</string>
+    <string name="st_search">Search</string>
+    <string name="search_engine">Search the web with</string>
+    <string name="search_engine_sum">Lupa does not connect to the Internet: it opens the search in your browser</string>
+    <string name="search_files">Search files</string>
+    <string name="state_active">Active</string>
+    <string name="needs_bridge">Needs the bridge</string>
+    <string name="needs_bridge_pl">Need the bridge</string>
+    <string name="active_bridge">Active (through the bridge)</string>
+    <string name="active_bridge_pl">Active (through the bridge)</string>
+    <string name="open_lupa">Open Lupa</string>
+    <string name="open_lupa_sum">Also with Alt + Space, or from its icon</string>
+    <string name="st_search_scope">What it searches</string>
+    <string name="search_scope">Apps, system settings, files by name, calculations (12.5*4+3), SmartDeck actions (tiling, free RAM, desktop mode) and web search. With an empty field it suggests your recent apps. Arrows and Enter work with a physical keyboard.</string>
+
+    <!-- RAM -->
+    <string name="st_memory">Memory</string>
+    <string name="mem_used">In use</string>
+    <string name="mem_used_value">%1$s of %2$s</string>
+    <string name="mem_avail">Available</string>
+    <string name="mem_zram">Compressed (zram)</string>
+    <string name="st_free">Free up</string>
+    <string name="clean_soft">Soft clean</string>
+    <string name="clean_soft_sum">Closes cached processes only. Interrupts nothing</string>
+    <string name="clean_deep">Deep clean</string>
+    <string name="clean_deep_sum">Stops unprotected background apps. Keeps music, VPN and what is on screen</string>
+    <string name="clean_compact">Compress instead of closing</string>
+    <string name="clean_compact_sum">Moves idle apps\' memory to zram. They stay open</string>
+    <string name="ram_freed">%1$s freed</string>
+    <string name="ram_nothing">There was nothing to free</string>
+    <string name="ram_deep_done">%1$d apps stopped</string>
+    <string name="ram_no_change">no noticeable change</string>
+    <string name="ram_compacted_more">Compacted: %1$s more available</string>
+    <string name="ram_compacted">Compacted</string>
+    <string name="ram_bridge_only">Without the bridge only the soft clean is available. The bridge is not running: see Status › Bridge</string>
+    <string name="st_in_memory">Apps in memory</string>
+    <string name="ram_needs_bridge">Android only allows reading other apps\' memory with the bridge active.</string>
+    <string name="state_foreground">in the foreground</string>
+    <string name="state_visible">active (visible or with a service)</string>
+    <string name="state_service">background service</string>
+    <string name="state_background">in the background</string>
+    <string name="state_cached">cached</string>
+    <string name="ram_protected">protected</string>
+    <string name="ram_protect">Protect</string>
+    <string name="ram_unprotect">Unprotect</string>
+    <string name="ram_app_closed">%1$s closed</string>
+    <string name="ram_protect_info">Protecting an app: SmartDeck will not close it, it stays safe from HyperOS\'s cleaner (after a reboot) and is exempt from battery optimization.</string>
+
+    <!-- Status -->
+    <string name="st_permissions">Permissions</string>
+    <string name="perm_settings">Change system settings</string>
+    <string name="granted">Granted</string>
+    <string name="missing">Missing</string>
+    <string name="st_bridge">Bridge</string>
+    <string name="state">State</string>
+    <string name="connected">Connected</string>
+    <string name="inactive">Inactive</string>
+    <string name="bridge_auto">Start and restore it on its own</string>
+    <string name="bridge_auto_sum">The app connects to the tablet\'s own debug service, no PC. It uses Android\'s “Wireless debugging”, which it turns on by itself when there is Wi‑Fi</string>
+    <string name="bridge_start_now">Start the bridge now</string>
+    <string name="bridge_manual">manual</string>
+    <string name="bridge_info">The bridge is a small process with adb powers that rearranges windows, sends the pointer to the monitor, picks the audio output, reads app memory, searches files and listens for keyboard shortcuts. Android kills it every time its debug service restarts (on a reboot, or when what is on USB‑C changes); SmartDeck brings it back. The first time, Android asks to allow debugging for SmartDeck: tick “Always allow”.</string>
+
+    <!-- Touch panel -->
+    <string name="pad_title">Touch panel</string>
+    <string name="pad_hint">one finger moves · tap = click · two fingers scroll · two-finger tap = right click</string>
+    <string name="pad_full">Full screen</string>
+    <string name="pad_half">Leave room for the keyboard</string>
+    <string name="pad_left_click">Left click</string>
+    <string name="pad_right_click">Right click</string>
+    <string name="pad_no_overlay">The display-over-other-apps permission is missing</string>
+    <string name="pad_need_display">Connect an external display first</string>
+    <string name="pad_need_bridge">The bridge is not running; SmartDeck is trying to start it</string>
+    <string name="pad_unidentified">Could not identify the external display</string>
+    <string name="pad_assoc_fail">Could not direct the pointer: %1$s</string>
+    <string name="pad_create_fail">Could not create the virtual mouse: %1$s</string>
+
+    <!-- Updater -->
+    <string name="upd_checking">Checking for updates…</string>
+    <string name="upd_github_fail">Could not reach GitHub (no connection?)</string>
+    <string name="upd_uptodate">You are up to date: %1$s</string>
+    <string name="upd_downloading">Downloading %1$s…</string>
+    <string name="upd_download_fail">Could not download the APK</string>
+    <string name="upd_grant_first">Allow SmartDeck to install unknown apps, then tap again</string>
+    <string name="upd_install_fail">Could not start the installation: %1$s</string>
+    <string name="upd_installed">Update installed</string>
+    <string name="upd_install_error">Could not install: %1$s</string>
+
+    <!-- Notifications -->
+    <string name="notif_external_title">External display connected</string>
+    <string name="notif_external_text">Tap to use the tablet as touch panel and keyboard</string>
+</resources>

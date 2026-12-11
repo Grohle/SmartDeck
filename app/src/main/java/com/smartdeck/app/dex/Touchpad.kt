@@ -38,12 +38,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.pointerInteropFilter
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.smartdeck.app.App
+import com.smartdeck.app.R
 import com.smartdeck.app.bridge.Bridge
 import com.smartdeck.app.ui.ComposeOverlay
 import kotlin.math.abs
@@ -97,15 +99,15 @@ object Touchpad {
     fun show(context: Context) {
         val app = context.applicationContext
         if (showing) return
-        if (!Settings.canDrawOverlays(app)) return say(app, "Falta el permiso para mostrar sobre otras apps")
+        if (!Settings.canDrawOverlays(app)) return say(app, app.getString(R.string.pad_no_overlay))
         App.io.execute {
-            val bar = Dex.primary() ?: return@execute say(app, "Conecta antes una pantalla externa")
-            if (!Bridge.isAlive) return@execute say(app, "El puente no está en marcha; SmartDeck está intentando arrancarlo")
+            val bar = Dex.primary() ?: return@execute say(app, app.getString(R.string.pad_need_display))
+            if (!Bridge.isAlive) return@execute say(app, app.getString(R.string.pad_need_bridge))
             val unique = bar.uniqueId ?: Dex.uniqueId(bar.display.displayId)?.also { bar.uniqueId = it }
-                ?: return@execute say(app, "No se pudo identificar la pantalla externa")
+                ?: return@execute say(app, app.getString(R.string.pad_unidentified))
             // Primero la asociacion y luego el dispositivo: asi nace ya apuntando al monitor.
-            Bridge.associate(true, Bridge.PAD_PORT, unique)?.let { return@execute say(app, "No se pudo dirigir el cursor: $it") }
-            Bridge.padStart()?.let { return@execute say(app, "No se pudo crear el ratón virtual: $it") }
+            Bridge.associate(true, Bridge.PAD_PORT, unique)?.let { return@execute say(app, app.getString(R.string.pad_assoc_fail, it)) }
+            Bridge.padStart()?.let { return@execute say(app, app.getString(R.string.pad_create_fail, it)) }
             main.post { attach(app) }
         }
     }
@@ -268,15 +270,15 @@ object Touchpad {
         val dim = Color(0x99EBEBF5)
         Column(Modifier.fillMaxSize().background(Color(0xF2101012)).statusBarsPadding().padding(12.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                BasicText("Panel táctil", style = TextStyle(color = text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold))
+                BasicText(stringResource(R.string.pad_title), style = TextStyle(color = text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold))
                 Spacer(Modifier.width(12.dp))
                 BasicText(
-                    "un dedo mueve · toque = clic · dos dedos desplazan · toque con dos = clic derecho",
+                    stringResource(R.string.pad_hint),
                     Modifier.weight(1f), style = TextStyle(color = dim, fontSize = 13.sp), maxLines = 1,
                 )
-                PadChip(if (isHalf) "Pantalla completa" else "Dejar sitio al teclado") { setHalf(app, !isHalf) }
+                PadChip(if (isHalf) stringResource(R.string.pad_full) else stringResource(R.string.pad_half)) { setHalf(app, !isHalf) }
                 Spacer(Modifier.width(8.dp))
-                PadChip("Cerrar") { hide() }
+                PadChip(stringResource(R.string.close)) { hide() }
             }
             Spacer(Modifier.height(10.dp))
             Box(
@@ -286,8 +288,8 @@ object Touchpad {
             )
             Spacer(Modifier.height(10.dp))
             Row(Modifier.fillMaxWidth().height(if (isHalf) 54.dp else 76.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                HoldButton("Clic izquierdo", BTN_LEFT, Modifier.weight(1f))
-                HoldButton("Clic derecho", BTN_RIGHT, Modifier.weight(1f))
+                HoldButton(stringResource(R.string.pad_left_click), BTN_LEFT, Modifier.weight(1f))
+                HoldButton(stringResource(R.string.pad_right_click), BTN_RIGHT, Modifier.weight(1f))
             }
         }
     }

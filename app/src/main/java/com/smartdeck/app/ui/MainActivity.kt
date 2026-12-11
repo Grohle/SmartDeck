@@ -21,6 +21,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.navigationevent.NavigationEventDispatcher
 import androidx.navigationevent.NavigationEventDispatcherOwner
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
@@ -30,6 +31,7 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.darkColorScheme
 import top.yukonga.miuix.kmp.theme.lightColorScheme
+import com.smartdeck.app.R
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -49,10 +51,10 @@ class MainActivity : ComponentActivity() {
                 Scaffold(
                     bottomBar = {
                         NavigationBar {
-                            NavigationBarItem(tab == 0, { tab = 0 }, Icons.Filled.Home, "Deck")
-                            NavigationBarItem(tab == 1, { tab = 1 }, Icons.Filled.Search, "Lupa")
-                            NavigationBarItem(tab == 2, { tab = 2 }, Icons.Filled.Build, "RAM")
-                            NavigationBarItem(tab == 3, { tab = 3 }, Icons.Filled.Info, "Estado")
+                            NavigationBarItem(tab == 0, { tab = 0 }, Icons.Filled.Home, stringResource(R.string.app_deck))
+                            NavigationBarItem(tab == 1, { tab = 1 }, Icons.Filled.Search, stringResource(R.string.app_lupa))
+                            NavigationBarItem(tab == 2, { tab = 2 }, Icons.Filled.Build, stringResource(R.string.app_ram))
+                            NavigationBarItem(tab == 3, { tab = 3 }, Icons.Filled.Info, stringResource(R.string.app_status))
                         }
                     },
                 ) { padding: PaddingValues ->

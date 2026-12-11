@@ -307,8 +307,8 @@ object Dex {
                 displayId,
                 androidx.core.app.NotificationCompat.Builder(app, NOTIFY_CHANNEL)
                     .setSmallIcon(R.drawable.ic_tile_desktop)
-                    .setContentTitle("Pantalla externa conectada")
-                    .setContentText("Toca para usar la tablet como panel táctil y teclado")
+                    .setContentTitle(app.getString(R.string.notif_external_title))
+                    .setContentText(app.getString(R.string.notif_external_text))
                     .setContentIntent(open)
                     .setAutoCancel(true)
                     .build(),
