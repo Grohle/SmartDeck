@@ -49,12 +49,15 @@ class App : Application() {
                 Dex.refresh()
                 // Ajustes de la Lupa que quedaran pendientes mientras no habia puente.
                 com.smartdeck.app.sys.HomeGesture.apply(this)
+                // El monitor de gestos del puente necesita saber sentidos y estado del launcher.
+                HomeSwipe.sync(this)
                 // El sistema olvida la salida de sonido elegida cuando cae el puente.
                 com.smartdeck.app.dex.Audio.reapply(this)
             }
             AutoBridge.authorizeIfNeeded()
         }
         Dex.start(this)
+        HomeSwipe.watchLauncher(this)
         AutoBridge.init(this)
     }
 

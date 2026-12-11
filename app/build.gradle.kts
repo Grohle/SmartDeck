@@ -45,4 +45,6 @@ dependencies {
     // Los desplegables de miuix lo necesitan y esta version de activity-compose no lo aporta.
     implementation("androidx.navigationevent:navigationevent-compose:1.0.2")
     implementation("androidx.compose.material:material-icons-core:1.7.8")
+    // API interna de Android que usa el puente (ver hiddenapi/): solo para compilar.
+    compileOnly(project(":hiddenapi"))
 }

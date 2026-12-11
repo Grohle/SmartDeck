@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "SmartDeck"
-include(":app")
+include(":app", ":hiddenapi")

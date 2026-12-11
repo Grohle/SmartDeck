@@ -97,6 +97,8 @@ object HomeGesture {
         // Si la Lupa va hacia abajo, el launcher no debe desplegar los avisos con ese mismo gesto
         // (siguen saliendo al deslizar desde la barra de estado).
         ok = Sys.put(ctx, Table.SYSTEM, PULLDOWN, if (lupaDown) "no_action" else "notification_bar") && ok
+        // El monitor de gestos del puente tiene que saber que sentidos estan activos.
+        com.smartdeck.app.App.io.execute { com.smartdeck.app.lupa.HomeSwipe.sync(ctx) }
         return ok
     }
 

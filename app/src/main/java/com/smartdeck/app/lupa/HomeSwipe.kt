@@ -44,6 +44,11 @@ object HomeSwipe {
         val up = HomeGesture.lupaUp(context)
         if (!down && !up) return
         val app = context.applicationContext
+        // Aviso del monitor de gestos del puente (v[7]): el ya comprobo el gesto y quien tenia el toque.
+        if (v.size >= 8 && v[7] > 0) {
+            fromMonitor(app, v[7])
+            return
+        }
         val display = app.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY) ?: return
         val size = android.graphics.Point().also { @Suppress("DEPRECATION") display.getRealSize(it) }
         val duration = v[4]
@@ -83,11 +88,7 @@ object HomeSwipe {
         App.io.execute {
             // Con el panel de avisos o el centro de control desplegados, Home sigue debajo pero el
             // gesto es para cerrarlos: la ventana con el foco ya no es la del launcher.
-            val home = app.packageManager.resolveActivity(
-                Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0
-            )?.activityInfo?.packageName ?: return@execute
-            val focus = Bridge.exec("dumpsys window | grep -m1 -E 'mCurrentFocusedWindow|mCurrentFocus='", 1500) ?: return@execute
-            if (!focus.contains(home)) return@execute
+            if (!homeFocused(app)) return@execute
             // Un icono del Home puede quedarse con el gesto y arrancar su app al soltar (el
             // launcher cuenta el deslizamiento como clic). El gesto manda: se cierra lo colado
             // y la lupa sale igual, con una segunda pasada para las apps tardias en crearse.
@@ -100,6 +101,75 @@ object HomeSwipe {
             closeStray()
             Thread.sleep(500)
             closeStray()
+        }
+    }
+
+    /**
+     * 1: el puente le quito el toque al launcher, que recibe una cancelacion y no abre nada: la
+     * Lupa sale sin mas, como un gesto del sistema. 2: era el launcher, pero el dedo se levanto
+     * antes de poder quitarselo; puede colarse la app del icono y se recoge. 3: no se supo a
+     * tiempo quien tenia el toque; se mira el foco como antes de existir el monitor.
+     */
+    private fun fromMonitor(app: Context, kind: Int) {
+        if (LupaOverlay.isShowing) return
+        if (kind == 1) {
+            main.post { LupaOverlay.show(app) }
+            return
+        }
+        App.io.execute {
+            if (kind == 3 && !homeFocused(app)) return@execute
+            closeStray()
+            main.post { LupaOverlay.show(app) }
+            Thread.sleep(500)
+            closeStray()
+            Thread.sleep(500)
+            closeStray()
+        }
+    }
+
+    private fun homeFocused(app: Context): Boolean {
+        val home = homePackage(app) ?: return false
+        val focus = Bridge.exec("dumpsys window | grep -m1 -E 'mCurrentFocusedWindow|mCurrentFocus='", 1500) ?: return false
+        return focus.contains(home)
+    }
+
+    private fun homePackage(app: Context): String? = app.packageManager.resolveActivity(
+        Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0,
+    )?.activityInfo?.packageName
+
+    /**
+     * Cuenta al puente lo que necesita su monitor de gestos: sentidos activos, si el launcher esta
+     * en su pantalla de inicio y su paquete. Se llama al conectar el puente, al cambiar los
+     * ajustes y cada vez que el launcher cambia de estado. No llamar en el hilo principal.
+     */
+    fun sync(context: Context) {
+        val app = context.applicationContext
+        if (!Bridge.isAlive) return
+        val down = if (HomeGesture.lupaDown(app)) 1 else 0
+        val up = if (HomeGesture.lupaUp(app)) 1 else 0
+        val home = if (Sys.get(app, Table.SYSTEM, "launcher_state") == "1") 1 else 0
+        val pkg = homePackage(app) ?: ""
+        val r = Bridge.wm("gesture $down $up $home $pkg")
+        Log.d("SmartDeck", "monitor de gestos: $r")
+    }
+
+    private var observer: android.database.ContentObserver? = null
+
+    /** Sigue el estado del launcher (inicio, recientes, app encima) para el monitor de gestos. */
+    fun watchLauncher(context: Context) {
+        if (observer != null) return
+        val app = context.applicationContext
+        val o = object : android.database.ContentObserver(main) {
+            override fun onChange(selfChange: Boolean) {
+                App.io.execute { sync(app) }
+            }
+        }
+        observer = o
+        try {
+            app.contentResolver.registerContentObserver(
+                android.provider.Settings.System.getUriFor("launcher_state"), false, o,
+            )
+        } catch (_: Exception) {
         }
     }
 

@@ -456,6 +456,7 @@ public final class Daemon {
     private static String wm(String command) {
         try {
             String[] a = command.trim().split(" ");
+            if (a[0].equals("gesture")) return gestureConfig(a);
             Object atm = atm();
             java.util.List<?> roots = (java.util.List<?>) atm.getClass().getMethod("getAllRootTaskInfos").invoke(atm);
             if (a[0].equals("list")) {
@@ -1080,6 +1081,308 @@ public final class Daemon {
         padIn = null;
     }
 
+    // ------------------------------------------------------------------ gesto de la Lupa (monitor)
+
+    /*
+     * Leer los toques con getevent no basta para que el gesto se sienta nativo: el launcher
+     * tambien recibe el deslizamiento y, si empezo sobre un icono, al soltar lo cuenta como clic
+     * y se ve un instante la animacion de abrir la app. Los gestos del sistema (atras, inicio)
+     * lo evitan con un "monitor de gestos": recibe los toques de la pantalla a la vez que las
+     * ventanas y, cuando reconoce el gesto, se los quita (pilferPointers). La ventana que los
+     * tenia recibe una cancelacion, asi que el icono se suelta sin abrir nada.
+     *
+     * Solo se quita el toque si el gesto es de la Lupa (rapido, vertical, en un sentido activo,
+     * lejos de las barras) y lo esta recibiendo el launcher en su pantalla de inicio. Si algo de
+     * esto no se cumple, el toque sigue su camino sin que nadie lo note.
+     */
+
+    /** Lo que la app cuenta del gesto (orden "gesture" de wm). Hasta recibirlo, no se toca nada. */
+    private static volatile boolean gestureArmed, gestureDown, gestureUp, homeShown;
+    private static volatile String homePkg = "";
+    /** El monitor esta en marcha: entonces el deslizamiento en pantalla lo avisa el, no getevent. */
+    private static volatile boolean monitorOk;
+    private static volatile Object gestureMonitor;
+    private static volatile Object gestureReceiver;
+    private static boolean monitorStarted;
+    private static final java.util.concurrent.ExecutorService gestureWorker =
+            java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+                Thread t = new Thread(r, "gesto-lupa");
+                t.setDaemon(true);
+                return t;
+            });
+
+    // Estado del gesto en curso; solo lo toca el hilo del monitor, salvo los volatiles.
+    private static boolean gTracking, gCandidate;
+    private static long gDownTime;
+    private static float gx0, gy0;
+    private static int gWidth = 1, gHeight = 1;
+    private static volatile int gSeq;
+    private static volatile boolean gFingerDown;
+    /** Comprobacion de quien recibe el toque, lanzada en cuanto el gesto apunta a vertical. */
+    private static java.util.concurrent.Future<Integer> gCheck;
+
+    /** "gesture ABAJO ARRIBA INICIO PAQUETE": sentidos activos (1/0), launcher en su inicio (1/0) y su paquete. */
+    private static String gestureConfig(String[] a) {
+        if (a.length < 4) return "ERR uso: gesture abajo arriba inicio [paquete]";
+        gestureDown = a[1].equals("1");
+        gestureUp = a[2].equals("1");
+        homeShown = a[3].equals("1");
+        if (a.length >= 5) homePkg = a[4];
+        gestureArmed = true;
+        synchronized (Daemon.class) {
+            if (!monitorStarted) {
+                monitorStarted = true;
+                startGestureMonitor();
+            }
+        }
+        return monitorOk ? "ok" : "ok sin monitor";
+    }
+
+    private static Object inputManager() throws Exception {
+        Class<?> sm = Class.forName("android.os.ServiceManager");
+        IBinder b = (IBinder) sm.getMethod("getService", String.class).invoke(null, "input");
+        return Class.forName("android.hardware.input.IInputManager$Stub")
+                .getMethod("asInterface", IBinder.class).invoke(null, b);
+    }
+
+    /** Lee el canal del monitor en un hilo propio; avisa por el registro si el sistema no lo da. */
+    private static void startGestureMonitor() {
+        final java.util.concurrent.CountDownLatch ready = new java.util.concurrent.CountDownLatch(1);
+        Thread t = new Thread(() -> {
+            try {
+                android.os.Looper.prepare();
+                Object im = inputManager();
+                Object monitor = null;
+                for (Method m : im.getClass().getMethods()) {
+                    if (!m.getName().equals("monitorGestureInput")) continue;
+                    Class<?>[] p = m.getParameterTypes();
+                    if (p.length == 3) monitor = m.invoke(im, new Binder(), "smartdeck-lupa", 0);
+                    else if (p.length == 2) monitor = m.invoke(im, "smartdeck-lupa", 0);
+                    if (monitor != null) break;
+                }
+                if (monitor == null) throw new IllegalStateException("monitorGestureInput no disponible");
+                android.view.InputChannel channel = (android.view.InputChannel)
+                        monitor.getClass().getMethod("getInputChannel").invoke(monitor);
+                gestureMonitor = monitor;
+                gestureReceiver = new GestureReceiver(channel, android.os.Looper.myLooper());
+                monitorOk = true;
+                System.out.println("smartdeck bridge: monitor de gestos en marcha");
+                ready.countDown();
+                android.os.Looper.loop();
+            } catch (Throwable e) {
+                Throwable cause = e instanceof java.lang.reflect.InvocationTargetException ? e.getCause() : e;
+                System.out.println("smartdeck bridge: sin monitor de gestos (" + cause + "); se usa getevent");
+            } finally {
+                monitorOk = false;
+                ready.countDown();
+            }
+        }, "monitor-gestos");
+        t.setDaemon(true);
+        t.start();
+        try {
+            ready.await(2, TimeUnit.SECONDS);
+        } catch (InterruptedException ignored) {
+        }
+    }
+
+    private static final class GestureReceiver extends android.view.InputEventReceiver {
+        GestureReceiver(android.view.InputChannel channel, android.os.Looper looper) {
+            super(channel, looper);
+        }
+
+        @Override
+        public void onInputEvent(android.view.InputEvent event) {
+            try {
+                if (event instanceof android.view.MotionEvent) onGestureMotion((android.view.MotionEvent) event);
+            } catch (Throwable ignored) {
+            } finally {
+                // Un monitor no consume nada: las ventanas reciben el mismo toque a la vez.
+                finishInputEvent(event, false);
+            }
+        }
+    }
+
+    private static void onGestureMotion(android.view.MotionEvent ev) {
+        switch (ev.getActionMasked()) {
+            case android.view.MotionEvent.ACTION_DOWN: {
+                gFingerDown = true;
+                gSeq++;
+                gCandidate = false;
+                gCheck = null;
+                gTracking = gestureArmed && homeShown && (gestureDown || gestureUp)
+                        && ev.getToolType(0) == android.view.MotionEvent.TOOL_TYPE_FINGER;
+                if (!gTracking) return;
+                int[] size = displaySize();
+                gWidth = size[0];
+                gHeight = size[1];
+                gx0 = ev.getX();
+                gy0 = ev.getY();
+                gDownTime = ev.getEventTime();
+                // No los que nacen en la barra de estado o en la de navegacion.
+                float fy = gy0 / gHeight;
+                if (fy < 0.07f || fy > 0.90f) gTracking = false;
+                return;
+            }
+            case android.view.MotionEvent.ACTION_POINTER_DOWN:
+                gTracking = false; // dos dedos: no es la Lupa
+                return;
+            case android.view.MotionEvent.ACTION_MOVE: {
+                if (!gTracking || gCandidate) return;
+                long dt = ev.getEventTime() - gDownTime;
+                if (dt > 480) {
+                    gTracking = false;
+                    return;
+                }
+                float x = ev.getX(), y = ev.getY();
+                float dx = Math.abs(x - gx0), dy = y - gy0;
+                // En cuanto apunta a vertical se pregunta ya quien tiene el toque (tarda unos ms):
+                // asi la respuesta esta lista al reconocer el gesto, con el dedo aun abajo.
+                if (gCheck == null && Math.abs(dy) >= gHeight * 0.03f && Math.abs(dy) >= dx * 1.5f) {
+                    final int seq = gSeq;
+                    gCheck = gestureWorker.submit(() -> touchOwner(seq));
+                }
+                // Mismos umbrales que la app: 13% de la pantalla, vertical, en menos de medio segundo.
+                if (dt < 30 || Math.abs(dy) < gHeight * 0.13f || Math.abs(dy) < dx * 2.2f) return;
+                if (dy > 0 ? !gestureDown : !gestureUp) {
+                    gTracking = false;
+                    return;
+                }
+                gCandidate = true;
+                final int seq = gSeq;
+                final java.util.concurrent.Future<Integer> check = gCheck;
+                final int[] v = {
+                        (int) (gx0 * 10000 / gWidth), (int) (gy0 * 10000 / gHeight),
+                        (int) (x * 10000 / gWidth), (int) (y * 10000 / gHeight), (int) dt, 1, 0, 0};
+                gestureWorker.execute(() -> steal(seq, v, check));
+                return;
+            }
+            case android.view.MotionEvent.ACTION_UP:
+            case android.view.MotionEvent.ACTION_CANCEL:
+                gFingerDown = false;
+                gTracking = false;
+                return;
+            default:
+        }
+    }
+
+    /**
+     * Confirma que el toque lo tiene el launcher y, si el dedo sigue abajo, se lo quita y avisa a
+     * la app. En v[7] va: 1 = quitado al launcher (la Lupa sale sin mas); 2 = era el launcher pero
+     * el dedo ya se habia levantado (la app recoge la app que se haya podido abrir); 3 = no se
+     * pudo saber a tiempo (la app comprueba el foco como antes).
+     */
+    private static void steal(int seq, int[] v, java.util.concurrent.Future<Integer> check) {
+        int owner;
+        try {
+            owner = check != null ? check.get() : touchOwner(seq);
+        } catch (Throwable e) {
+            owner = -1;
+        }
+        if (owner == 0) return; // lo tiene otra ventana: la cortina, recientes o una app
+        boolean stolen = false;
+        if (owner == 1 && seq == gSeq && gFingerDown) {
+            try {
+                gestureMonitor.getClass().getMethod("pilferPointers").invoke(gestureMonitor);
+                stolen = true;
+            } catch (Throwable e) {
+                System.out.println("smartdeck bridge: pilferPointers: " + e);
+            }
+        }
+        v[7] = stolen ? 1 : owner == 1 ? 2 : 3;
+        sendSwipe(v);
+    }
+
+    /** 1 si el toque en curso lo recibe el launcher, 0 si otra ventana, -1 si ya no hay toque. */
+    private static int touchOwner(int seq) {
+        if (seq != gSeq || !gFingerDown) return -1;
+        return launcherTouched();
+    }
+
+    private static void sendSwipe(int[] v) {
+        IBinder app = appBinder;
+        if (app == null) return;
+        Parcel data = Parcel.obtain();
+        try {
+            data.writeIntArray(v);
+            app.transact(TX_SWIPE, data, null, IBinder.FLAG_ONEWAY);
+        } catch (Exception ignored) {
+        } finally {
+            data.recycle();
+        }
+    }
+
+    /** Tamano de la pantalla de la tablet tal como esta girada ahora. */
+    private static int[] displaySize() {
+        try {
+            Object dmg = Class.forName("android.hardware.display.DisplayManagerGlobal").getMethod("getInstance").invoke(null);
+            android.view.Display d = (android.view.Display) dmg.getClass()
+                    .getMethod("getRealDisplay", int.class).invoke(dmg, 0);
+            android.graphics.Point p = new android.graphics.Point();
+            d.getRealSize(p);
+            if (p.x > 0 && p.y > 0) return new int[]{p.x, p.y};
+        } catch (Throwable ignored) {
+        }
+        return new int[]{Math.max(gWidth, 1), Math.max(gHeight, 1)};
+    }
+
+    /**
+     * Si el toque en curso de la pantalla de la tablet lo esta recibiendo el launcher (1), otra
+     * ventana (0) o ya no hay toque (-1). Lo dice el propio despachador de entrada
+     * ("TouchStatesByDisplay" en su volcado): asi no se quita nunca un toque a la cortina de
+     * avisos, a recientes o a una app que este encima.
+     */
+    private static int launcherTouched() {
+        String pkg = homePkg;
+        if (pkg == null || pkg.isEmpty()) return -1;
+        String dump = dumpService("input", 1500);
+        int start = dump.indexOf("TouchStatesByDisplay");
+        if (start < 0) return -1;
+        int end = dump.indexOf("CursorStatesByDisplay", start);
+        if (end < 0) end = dump.indexOf("\n  Display", start);
+        if (end < 0) end = Math.min(dump.length(), start + 8000);
+        String touches = dump.substring(start, end);
+        if (touches.contains(pkg + "/")) return 1;
+        // El dedo se levanto mientras se hacia el volcado: no se sabe.
+        if (touches.contains("<no displays touched>")) return -1;
+        return 0;
+    }
+
+    /** Volcado de un servicio del sistema por binder, sin lanzar el proceso dumpsys. */
+    private static String dumpService(String name, int timeoutMs) {
+        try {
+            Class<?> sm = Class.forName("android.os.ServiceManager");
+            final IBinder b = (IBinder) sm.getMethod("getService", String.class).invoke(null, name);
+            if (b == null) return "";
+            final android.os.ParcelFileDescriptor[] pipe = android.os.ParcelFileDescriptor.createPipe();
+            Thread writer = new Thread(() -> {
+                try {
+                    b.dump(pipe[1].getFileDescriptor(), new String[0]);
+                } catch (Throwable ignored) {
+                } finally {
+                    try {
+                        pipe[1].close();
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }, "volcado-" + name);
+            writer.setDaemon(true);
+            writer.start();
+            ByteArrayOutputStream out = new ByteArrayOutputStream(256 * 1024);
+            long deadline = System.currentTimeMillis() + timeoutMs;
+            try (InputStream in = new android.os.ParcelFileDescriptor.AutoCloseInputStream(pipe[0])) {
+                byte[] buf = new byte[64 * 1024];
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    out.write(buf, 0, n);
+                    if (System.currentTimeMillis() > deadline) break;
+                }
+            }
+            return out.toString("UTF-8");
+        } catch (Throwable e) {
+            return "";
+        }
+    }
+
     /**
      * Detecta deslizamientos rapidos, para abrir la Lupa desde el Home sin depender del launcher:
      * de un dedo en la pantalla tactil y de dos dedos en un panel tactil (el del teclado u otro).
@@ -1190,7 +1493,9 @@ public final class Daemon {
                                 // la multitarea de HyperOS y no hay que tomarlo. El gesto puede
                                 // durar mas que en la pantalla: las fundas son pequenas.
                                 boolean fingers = pad ? most == 2 : most == 1;
-                                if (!sent && fingers && haveX && haveY && dt < (pad ? 1000 : 700) && app != null) {
+                                // Con el monitor de gestos en marcha, los de la pantalla los avisa el.
+                                boolean byMonitor = !pad && monitorOk && gestureArmed;
+                                if (!sent && !byMonitor && fingers && haveX && haveY && dt < (pad ? 1000 : 700) && app != null) {
                                     double dx = Math.abs(x - x0) / (double) maxX;
                                     double dy = Math.abs(y - y0) / (double) maxY;
                                     if (dx > 0.05 || dy > 0.05) {
@@ -1238,7 +1543,7 @@ public final class Daemon {
                             if (!haveY) {
                                 y0 = value;
                                 haveY = true;
-                            } else if (!pad && !sent) {
+                            } else if (!pad && !sent && !(monitorOk && gestureArmed)) {
                                 // En la pantalla el gesto se avisa en marcha, con el dedo aun
                                 // abajo: la Lupa sale antes de que el launcher pueda tratar el
                                 // deslizamiento como clic de un icono. Mismos umbrales que al
