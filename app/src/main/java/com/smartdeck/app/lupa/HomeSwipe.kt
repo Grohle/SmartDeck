@@ -1,0 +1,92 @@
+package com.smartdeck.app.lupa
+
+import android.content.Context
+import android.content.Intent
+import android.hardware.display.DisplayManager
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import android.view.Display
+import android.view.Surface
+import com.smartdeck.app.App
+import com.smartdeck.app.bridge.Bridge
+import com.smartdeck.app.deck.Windows
+import com.smartdeck.app.sys.HomeGesture
+import com.smartdeck.app.sys.Sys
+import com.smartdeck.app.sys.Table
+import kotlin.math.abs
+
+/**
+ * Abre la Lupa al deslizar en la pantalla de inicio. El puente lee los toques de la pantalla y
+ * de los paneles tactiles y avisa de cada deslizamiento rapido (un dedo en pantalla, dos en un
+ * panel tactil; ver Daemon.touches); aqui se decide si fue un gesto vertical hecho sobre el Home.
+ *
+ * Se hace asi, y no con el gesto de busqueda del launcher, porque el launcher mete su propia
+ * animacion (una pantalla gris) y se recarga al volver; de este modo el Home ni se entera y la
+ * Lupa aparece encima sin parpadeos.
+ */
+object HomeSwipe {
+    private val main = Handler(Looper.getMainLooper())
+
+    /**
+     * [v] = x0, y0, x1, y1 en diezmilesimas del panel (orientacion natural, vertical), la
+     * duracion en ms, el numero de dedos y la clase de dispositivo (0 pantalla, 1 panel tactil).
+     * Lo llama el puente desde un hilo de binder.
+     */
+    fun onSwipe(context: Context, v: IntArray) {
+        if (v.size < 5) return
+        val down = HomeGesture.lupaDown(context)
+        val up = HomeGesture.lupaUp(context)
+        if (!down && !up) return
+        val app = context.applicationContext
+        val display = app.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY) ?: return
+        val size = android.graphics.Point().also { @Suppress("DEPRECATION") display.getRealSize(it) }
+        val duration = v[4]
+        val pad = v.size >= 7 && v[6] == 1
+        if (pad) {
+            // Panel tactil (el del teclado): dos dedos, en vertical. Vale en los dos sentidos,
+            // porque segun el ajuste de "desplazamiento natural" arriba y abajo se intercambian.
+            val dx = (v[2] - v[0]) / 10000f
+            val dy = (v[3] - v[1]) / 10000f
+            Log.d("SmartDeck", "panel tactil dx=${"%.2f".format(dx)} dy=${"%.2f".format(dy)} dedos=${v[5]} ms=$duration")
+            if (duration !in 30..650) return
+            if (abs(dy) < 0.16f || abs(dy) < abs(dx) * 1.6f) return
+        } else {
+            // Del panel (vertical) a la pantalla tal como esta girada ahora.
+            fun map(px: Float, py: Float): Pair<Float, Float> = when (display.rotation) {
+                Surface.ROTATION_90 -> py to 1f - px
+                Surface.ROTATION_180 -> 1f - px to 1f - py
+                Surface.ROTATION_270 -> 1f - py to px
+                else -> px to py
+            }
+            val (sx0, sy0) = map(v[0] / 10000f, v[1] / 10000f)
+            val (sx1, sy1) = map(v[2] / 10000f, v[3] / 10000f)
+            val dx = (sx1 - sx0) * size.x
+            val dy = (sy1 - sy0) * size.y
+            Log.d("SmartDeck", "deslizamiento dx=${dx.toInt()} dy=${dy.toInt()} inicio=${"%.2f".format(sy0)} ms=$duration abajo=$down arriba=$up")
+            // Gesto decidido y vertical; no los que nacen en la barra de estado o en la de navegacion.
+            if (duration !in 30..480) return
+            if (abs(dy) < size.y * 0.13f || abs(dy) < abs(dx) * 2.2f) return
+            if (sy0 < 0.07f || sy0 > 0.90f) return
+            if (dy > 0 && !down) return
+            if (dy < 0 && !up) return
+        }
+        if (LupaOverlay.isShowing) return
+        // launcher_state lo publica el launcher de HyperOS: 1 = pantalla de inicio, 2 = recientes.
+        if (Sys.get(app, Table.SYSTEM, "launcher_state") != "1") return
+        App.io.execute {
+            // Home a la vista = ninguna app visible en la pantalla de la tablet. Se pregunta al
+            // puente por las ventanas (unos milisegundos) en vez de lanzar un comando del sistema.
+            val wins = Windows.all() ?: return@execute
+            if (wins.any { it.display == Display.DEFAULT_DISPLAY && it.visible }) return@execute
+            // Con el panel de avisos o el centro de control desplegados, Home sigue debajo pero el
+            // gesto es para cerrarlos: la ventana con el foco ya no es la del launcher.
+            val home = app.packageManager.resolveActivity(
+                Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0
+            )?.activityInfo?.packageName ?: return@execute
+            val focus = Bridge.exec("dumpsys window | grep -m1 -E 'mCurrentFocusedWindow|mCurrentFocus='", 1500) ?: return@execute
+            if (!focus.contains(home)) return@execute
+            main.post { LupaOverlay.show(app) }
+        }
+    }
+}

@@ -1,0 +1,542 @@
+package com.smartdeck.app.dex
+
+import android.app.ActivityOptions
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.graphics.PixelFormat
+import android.graphics.Rect
+import android.hardware.display.DisplayManager
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.util.Log
+import android.view.Display
+import android.view.Gravity
+import android.view.InputDevice
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.smartdeck.app.App
+import com.smartdeck.app.AppEntry
+import com.smartdeck.app.Apps
+import com.smartdeck.app.R
+import com.smartdeck.app.bridge.Bridge
+import com.smartdeck.app.deck.Win
+import com.smartdeck.app.deck.Windows
+import com.smartdeck.app.sys.Sys
+import com.smartdeck.app.sys.Table
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+/** Preferencias del escritorio externo. Cada cambio sube [revision] para que la interfaz se redibuje. */
+object DexPrefs {
+    val revision = mutableIntStateOf(0)
+    private val p get() = App.prefs
+
+    private fun <T> change(block: () -> T): T = block().also { revision.intValue++ }
+
+    /** Tamano de la interfaz en el monitor: 1 = como un PC a 1080p; mayor = todo mas grande. */
+    var scale: Float
+        get() = p.getFloat("dexScale", 1f)
+        set(v) = change { p.edit().putFloat("dexScale", v).apply() }
+
+    /** Fondo: indice de un degradado incluido, o -1 para la imagen elegida por el usuario. */
+    var wallpaper: Int
+        get() = p.getInt("dexWallpaper", 0)
+        set(v) = change { p.edit().putInt("dexWallpaper", v).apply() }
+
+    var barOnTop: Boolean
+        get() = p.getBoolean("dexBarTop", false)
+        set(v) = change { p.edit().putBoolean("dexBarTop", v).apply() }
+
+    var barCentered: Boolean
+        get() = p.getBoolean("dexBarCentered", false)
+        set(v) = change { p.edit().putBoolean("dexBarCentered", v).apply() }
+
+    /** Alto de la barra en dp del monitor. */
+    var barSize: Int
+        get() = p.getInt("dexBarSize", 52)
+        set(v) = change { p.edit().putInt("dexBarSize", v).apply() }
+
+    /** Color de acento (ARGB). */
+    var accent: Int
+        get() = p.getInt("dexAccent", 0xFF0A84FF.toInt())
+        set(v) = change { p.edit().putInt("dexAccent", v).apply() }
+
+    /** Barra de titulo (mover, minimizar, maximizar, cerrar) sobre cada ventana del monitor. */
+    var windowButtons: Boolean
+        get() = p.getBoolean("dexWindowButtons", true)
+        set(v) = change { p.edit().putBoolean("dexWindowButtons", v).apply() }
+
+    /** Ocultar la linea de gestos de HyperOS mientras haya monitor (se dibujaria sobre la barra de tareas). */
+    var hideGestureLine: Boolean
+        get() = p.getBoolean("dexHideGestureLine", true)
+        set(v) = change { p.edit().putBoolean("dexHideGestureLine", v).apply() }
+
+    var desktopIcons: Boolean
+        get() = p.getBoolean("dexDesktopIcons", true)
+        set(v) = change { p.edit().putBoolean("dexDesktopIcons", v).apply() }
+
+    /** Pedir al monitor su resolucion mas alta en vez de la que elija el sistema. */
+    var maxResolution: Boolean
+        get() = p.getBoolean("dexMaxRes", false)
+        set(v) = change { p.edit().putBoolean("dexMaxRes", v).apply() }
+
+    private fun keys(name: String): List<String> =
+        p.getString(name, null)?.split('\n')?.filter { it.isNotBlank() } ?: emptyList()
+
+    private fun toggle(name: String, key: String) = change {
+        val list = keys(name).toMutableList()
+        if (!list.remove(key)) list.add(key)
+        p.edit().putString(name, list.joinToString("\n")).apply()
+    }
+
+    fun pinned(): List<AppEntry> {
+        val k = keys("dexPinned")
+        // Sin anclajes todavia: las apps que mas se abren.
+        if (k.isEmpty()) return Apps.all.sortedByDescending { Apps.launches(it) }.take(6)
+        return k.mapNotNull { Apps.byKey(it) }
+    }
+
+    fun isPinned(e: AppEntry) = e.key in keys("dexPinned")
+    fun togglePin(e: AppEntry) = toggle("dexPinned", e.key)
+
+    fun desktop(): List<AppEntry> = keys("dexDesktop").mapNotNull { Apps.byKey(it) }
+    fun onDesktop(e: AppEntry) = e.key in keys("dexDesktop")
+    fun toggleDesktop(e: AppEntry) = toggle("dexDesktop", e.key)
+}
+
+/**
+ * Escritorio en pantalla externa, al estilo de un modo PC: cuando aparece una pantalla que no es
+ * la de la tablet (HDMI/USB-C o inalambrica, da igual), se adapta a su resolucion, se le pone
+ * fondo, iconos y barra de tareas, y las apps se abren alli en ventanas.
+ *
+ * Se apoya en piezas nativas de Android: el ajuste que da a las pantallas externas contenido
+ * propio en vez de duplicar la tablet, el organizador de ventanas (via puente) y la asociacion
+ * de dispositivos de entrada a pantallas, que dibuja el cursor real del sistema en el monitor.
+ */
+object Dex {
+    private const val FORCE_DESKTOP = "force_desktop_mode_on_external_displays"
+    private const val SIMULATED = "overlay_display_devices"
+    private const val GESTURE_LINE = "hide_gesture_line"
+    private const val PAD_NAME = "SmartDeck Touchpad"
+    private const val LOG = "/data/local/tmp/smartdeck-display.log"
+    private const val NOTIFY_CHANNEL = "pantallas"
+    private val main = Handler(Looper.getMainLooper())
+    private lateinit var app: Context
+    private val bars = HashMap<Int, Taskbar>()
+    private val notified = HashSet<Int>()
+    private var tabletEdge: View? = null
+    private var anchor: View? = null
+    private var launches = 0
+    private var lastRoute = 0L
+
+    /** Ids de las pantallas externas con escritorio. Observable desde Compose. */
+    val displays = mutableStateListOf<Int>()
+
+    /** El raton fisico esta apuntando al monitor (true) o a la tablet (false). */
+    var pointerOnExternal by mutableStateOf(false)
+        private set
+
+    var enabled: Boolean
+        get() = App.prefs.getBoolean("dexEnabled", true)
+        set(v) {
+            App.prefs.edit().putBoolean("dexEnabled", v).apply()
+            Sys.put(app, Table.GLOBAL, FORCE_DESKTOP, if (v) "1" else "0")
+            main.post { sync() }
+        }
+
+    /** Lado de la tablet por el que el raton pasa al monitor: true = derecha. */
+    var monitorOnRight: Boolean
+        get() = App.prefs.getBoolean("dexRight", true)
+        set(v) {
+            App.prefs.edit().putBoolean("dexRight", v).apply()
+            main.post { removeTabletEdge(); sync(); bars.values.forEach { it.rebuildEdge() } }
+        }
+
+    val simulated: Boolean get() = !Sys.get(app, Table.GLOBAL, SIMULATED).isNullOrBlank()
+
+    /** Crea o quita una pantalla externa simulada (un recuadro flotante), para probar sin monitor. */
+    fun setSimulated(on: Boolean) {
+        Sys.put(app, Table.GLOBAL, SIMULATED, if (on) "1920x1080/160" else null)
+    }
+
+    /** Pantalla virtual del escritorio alojado en la propia tablet (ver DexHostActivity). -1 si no hay. */
+    @Volatile
+    var virtualId: Int = -1
+        internal set
+
+    /** Abre el escritorio virtual: una pantalla de escritorio completa dentro de la tablet. */
+    fun openVirtualDesk(context: Context) {
+        // Sin el escritorio externo no se monta la barra de tareas en ninguna pantalla.
+        if (!enabled) enabled = true
+        context.startActivity(
+            Intent(context, DexHostActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+        )
+    }
+
+    fun start(context: Context) {
+        app = context.applicationContext
+        if (enabled && Sys.canWriteSecure(app)) Sys.put(app, Table.GLOBAL, FORCE_DESKTOP, "1")
+        val dm = app.getSystemService(DisplayManager::class.java)
+        dm.registerDisplayListener(object : DisplayManager.DisplayListener {
+            override fun onDisplayAdded(displayId: Int) = sync()
+            override fun onDisplayRemoved(displayId: Int) = sync()
+            override fun onDisplayChanged(displayId: Int) {
+                bars[displayId]?.onDisplayChanged()
+            }
+        }, main)
+        main.post { addAnchor(); sync() }
+    }
+
+    /** Vuelve a mirar permisos y pantallas (por ejemplo, al conectarse el puente). */
+    fun refresh() {
+        main.post {
+            if (enabled && Sys.canWriteSecure(app)) Sys.put(app, Table.GLOBAL, FORCE_DESKTOP, "1")
+            addAnchor()
+            sync()
+            bars.values.forEach { it.adapt() }
+        }
+    }
+
+    /** Las preferencias de aspecto cambiaron: se rehacen las barras. */
+    fun restyle() {
+        main.post { bars.values.forEach { it.rebuild() } }
+    }
+
+    /**
+     * Ventana invisible de 1 px. Android no entrega los avisos de "pantalla conectada" a los
+     * procesos que tiene en cache; con una ventana propia la app cuenta como visible, se entera
+     * al instante de que se enchufa un monitor y HyperOS no la cierra.
+     */
+    private fun addAnchor() {
+        if (anchor != null || !Settings.canDrawOverlays(app)) return
+        val lp = WindowManager.LayoutParams(
+            1, 1, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            title = "SmartDeck ancla"
+        }
+        val v = View(app)
+        try {
+            app.getSystemService(WindowManager::class.java).addView(v, lp)
+            anchor = v
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun isExternal(d: Display): Boolean =
+        d.displayId != Display.DEFAULT_DISPLAY && d.flags and Display.FLAG_PRIVATE == 0 && d.isValid
+
+    /** Iguala los escritorios a las pantallas externas que hay ahora mismo. Hilo principal. */
+    fun sync() {
+        val dm = app.getSystemService(DisplayManager::class.java)
+        val canDraw = Settings.canDrawOverlays(app)
+        val all = dm.displays
+        val now = if (enabled && canDraw) all.filter { isExternal(it) } else emptyList()
+        val ids = now.map { it.displayId }.toSet()
+        val seen = all.joinToString { d ->
+            val size = android.graphics.Point().also { @Suppress("DEPRECATION") d.getRealSize(it) }
+            "#${d.displayId} \"${d.name}\" ${size.x}x${size.y} flags=0x${Integer.toHexString(d.flags)} estado=${d.state}"
+        }
+        Log.i("SmartDeck", "pantallas: $seen | externas=$ids activado=$enabled superposicion=$canDraw")
+        // Registro para diagnosticar monitores reales (se lee despues con adb).
+        if (all.size > 1 || bars.isNotEmpty()) App.io.execute {
+            Bridge.exec(
+                "{ date; echo 'app: ${seen.replace("'", "")}'; dumpsys display | grep -E 'DisplayDeviceInfo.|mBaseDisplayInfo=|mIsEnabled|mHasContent|mLayerStack' | cut -c1-300; " +
+                    "am stack list | grep 'RootTask id' | cut -c1-80; echo; } >> $LOG 2>&1"
+            )
+        }
+        for (gone in bars.keys - ids) bars.remove(gone)?.detach()
+        notified.retainAll(ids)
+        for (d in now) if (d.displayId !in bars) {
+            try {
+                bars[d.displayId] = Taskbar(app, d).also { it.attach() }
+                notifyExternal(d.displayId)
+            } catch (e: Exception) {
+                Log.w("SmartDeck", "No se pudo montar el escritorio en la pantalla ${d.displayId}", e)
+            }
+        }
+        displays.clear()
+        displays.addAll(ids.sorted())
+        gestureLine(ids.isNotEmpty())
+        if (ids.isEmpty()) {
+            // Sin monitor, ningun dispositivo de entrada debe quedar apuntando a una pantalla que ya no existe.
+            removeTabletEdge()
+            Touchpad.hide()
+            if (pointerOnExternal || Bridge.isAlive) App.io.execute { routePointer(false, force = true) }
+        } else {
+            addTabletEdge()
+        }
+    }
+
+    /**
+     * Aviso de pantalla externa nueva (una vez por conexion): al tocarlo se abre el panel que
+     * convierte la tablet en raton y teclado de esa pantalla. La pantalla virtual del modo
+     * escritorio no avisa: se abre a sabiendas.
+     */
+    private fun notifyExternal(displayId: Int) {
+        if (displayId == virtualId || !notified.add(displayId)) return
+        try {
+            val nm = androidx.core.app.NotificationManagerCompat.from(app)
+            if (!nm.areNotificationsEnabled()) return
+            if (Build.VERSION.SDK_INT >= 26) {
+                app.getSystemService(NotificationManager::class.java)?.createNotificationChannel(
+                    NotificationChannel(NOTIFY_CHANNEL, "Pantallas externas", NotificationManager.IMPORTANCE_DEFAULT)
+                )
+            }
+            val open = PendingIntent.getActivity(
+                app, 7,
+                Intent(app, TouchpadActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            nm.notify(
+                displayId,
+                androidx.core.app.NotificationCompat.Builder(app, NOTIFY_CHANNEL)
+                    .setSmallIcon(R.drawable.ic_tile_desktop)
+                    .setContentTitle("Pantalla externa conectada")
+                    .setContentText("Toca para usar la tablet como panel táctil y teclado")
+                    .setContentIntent(open)
+                    .setAutoCancel(true)
+                    .build(),
+            )
+        } catch (t: Throwable) {
+            Log.w("SmartDeck", "no se pudo avisar de la pantalla $displayId", t)
+        }
+    }
+
+    fun bar(displayId: Int): Taskbar? = bars[displayId]
+
+    /**
+     * Con monitor, oculta la linea de gestos de HyperOS (ajuste normal del sistema); al quitarlo,
+     * la deja como la tenia el usuario. Sin esto la linea se pinta encima de la barra de tareas.
+     */
+    private fun gestureLine(monitor: Boolean) {
+        val saved = App.prefs.getString("dexGestureLineBefore", null)
+        if (monitor && DexPrefs.hideGestureLine) {
+            if (saved == null) {
+                val before = Sys.get(app, Table.GLOBAL, GESTURE_LINE) ?: "0"
+                if (before != "1" && Sys.put(app, Table.GLOBAL, GESTURE_LINE, "1")) {
+                    App.prefs.edit().putString("dexGestureLineBefore", before).apply()
+                }
+            }
+        } else if (saved != null) {
+            Sys.put(app, Table.GLOBAL, GESTURE_LINE, saved)
+            App.prefs.edit().remove("dexGestureLineBefore").apply()
+        }
+    }
+
+    /** Pantalla externa principal (la primera), o null. */
+    fun primary(): Taskbar? = bars.values.minByOrNull { it.display.displayId }
+
+    // ------------------------------------------------------------------ adaptar al monitor
+
+    /**
+     * Densidad para que la interfaz tenga en el monitor un tamano de escritorio: a 1080p equivale
+     * al 100 % de un PC, y crece en proporcion a la resolucion (1440p, 4K...) y a la escala elegida.
+     */
+    fun densityFor(width: Int, height: Int): Int {
+        val base = min(width, height) / 1080f * 160f * DexPrefs.scale
+        return base.roundToInt().coerceIn(110, 520)
+    }
+
+    /**
+     * Ajusta resolucion y tamano de interfaz de un monitor. Bloquea: fuera del hilo principal.
+     * Devuelve true si cambio algo (la barra debe rehacerse).
+     */
+    fun adapt(display: Display): Boolean {
+        // Las simuladas y la virtual (FLAG_PRESENTATION) no tienen modos ni densidad que ajustar.
+        if (display.flags and Display.FLAG_PRESENTATION != 0) return false
+        if (!Bridge.isAlive) return false
+        var changed = false
+        val id = display.displayId
+        if (DexPrefs.maxResolution) {
+            val best = display.supportedModes.filter { it.refreshRate >= 49f }
+                .maxWithOrNull(compareBy({ it.physicalWidth.toLong() * it.physicalHeight }, { it.refreshRate }))
+            val cur = display.mode
+            if (best != null && (best.physicalWidth != cur.physicalWidth || best.physicalHeight != cur.physicalHeight)) {
+                Bridge.exec("cmd display set-user-preferred-display-mode ${best.physicalWidth} ${best.physicalHeight} ${best.refreshRate} $id")
+                Thread.sleep(1500)
+                changed = true
+            }
+        }
+        val size = android.graphics.Point().also { @Suppress("DEPRECATION") display.getRealSize(it) }
+        val want = densityFor(size.x, size.y)
+        val metrics = android.util.DisplayMetrics().also { @Suppress("DEPRECATION") display.getRealMetrics(it) }
+        if (kotlin.math.abs(metrics.densityDpi - want) > 2) {
+            Bridge.exec("wm density $want -d $id")
+            Log.i("SmartDeck", "pantalla $id ${size.x}x${size.y}: densidad ${metrics.densityDpi} -> $want")
+            changed = true
+        }
+        return changed
+    }
+
+    // ------------------------------------------------------------------ lanzar apps
+
+    fun launch(context: Context, e: AppEntry, displayId: Int) {
+        Apps.bump(e)
+        // Ventana apaisada y amplia, en cascada. La abre el puente ya como ventana a tamano real:
+        // asi no pasa por pantalla completa ni la reduce HyperOS con su escala de ventana flotante.
+        val target = Windows.cascade(app, displayId, launches++)
+        App.io.execute {
+            val existing = Windows.all().orEmpty().firstOrNull { it.pkg == e.pkg }
+            if (existing != null) {
+                // Ya esta abierta: se trae (de la tablet si hace falta) en vez de abrir otra.
+                if (existing.display != displayId) {
+                    Windows.moveToDisplay(existing, displayId)
+                    Thread.sleep(500)
+                    Windows.all()?.firstOrNull { it.taskId == existing.taskId }?.let { Windows.place(it, target) }
+                }
+                Windows.all()?.firstOrNull { it.taskId == existing.taskId }?.let { Windows.activate(it) }
+                return@execute
+            }
+            val res = Bridge.wm(
+                "start ${e.key} $displayId ${target.left} ${target.top} ${target.right} ${target.bottom}"
+            )
+            if (res == null || res.startsWith("ERR")) {
+                Log.w("SmartDeck", "No se pudo abrir ${e.key} como ventana: $res")
+                // Sin puente (o si el sistema lo rechaza) se abre normal en esa pantalla.
+                try {
+                    context.startActivity(Apps.launchIntent(e), ActivityOptions.makeBasic().setLaunchDisplayId(displayId).toBundle())
+                } catch (_: Exception) {
+                }
+            }
+        }
+    }
+
+    /** Pone (o trae al fondo visible) el escritorio con fondo e iconos en una pantalla. */
+    fun showDesktop(displayId: Int) {
+        val opts = ActivityOptions.makeBasic().setLaunchDisplayId(displayId).toBundle()
+        opts.putInt("android.activity.windowingMode", Win.FULLSCREEN)
+        try {
+            app.startActivity(
+                Intent(app, DesktopActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION),
+                opts,
+            )
+        } catch (e: Exception) {
+            Log.w("SmartDeck", "No se pudo abrir el escritorio en la pantalla $displayId", e)
+        }
+    }
+
+    // ------------------------------------------------------------------ puntero
+
+    private val infoRe = Regex("""DisplayInfo\{"[^"]*", displayId (\d+).*?uniqueId "([^"]+)"""")
+
+    /** uniqueId de una pantalla (hace falta para asociarle dispositivos de entrada). Via puente. */
+    fun uniqueId(displayId: Int): String? {
+        val out = Bridge.exec("dumpsys display | grep mBaseDisplayInfo=") ?: return null
+        return infoRe.findAll(out).firstOrNull { it.groupValues[1].toInt() == displayId }?.groupValues?.get(2)
+    }
+
+    /** Ratones y paneles tactiles fisicos (el del teclado-funda, uno USB o Bluetooth...). */
+    private fun physicalPointers(): List<InputDevice> {
+        val out = ArrayList<InputDevice>()
+        for (id in InputDevice.getDeviceIds()) {
+            val d: InputDevice = InputDevice.getDevice(id) ?: continue
+            val name: String = d.getName() ?: ""
+            if (d.isVirtual() || name == PAD_NAME || name.contains("Pen", ignoreCase = true)) continue
+            if (d.supportsSource(InputDevice.SOURCE_MOUSE) || d.supportsSource(InputDevice.SOURCE_TOUCHPAD)) out.add(d)
+        }
+        return out
+    }
+
+    /** Teclados fisicos de verdad (el del teclado-funda, uno USB o Bluetooth; no los virtuales). */
+    private fun physicalKeyboards(): List<InputDevice> {
+        val out = ArrayList<InputDevice>()
+        for (id in InputDevice.getDeviceIds()) {
+            val d: InputDevice = InputDevice.getDevice(id) ?: continue
+            // isFullKeyboard es API oculta: vale con teclado alfabetico que no sea virtual.
+            if (d.isVirtual() || !d.supportsSource(InputDevice.SOURCE_KEYBOARD)) continue
+            if (d.keyboardType != InputDevice.KEYBOARD_TYPE_ALPHABETIC) continue
+            out.add(d)
+        }
+        return out
+    }
+
+    /**
+     * Lleva el raton fisico al monitor o lo devuelve a la tablet; con el van el raton virtual del
+     * panel tactil y los teclados fisicos: todos escriben donde este el puntero. Bloquea: fuera
+     * del hilo principal. Devuelve un texto si no se pudo.
+     */
+    fun routePointer(toExternal: Boolean, force: Boolean = false): String? {
+        if (!Bridge.isAlive) return "El puente no está en marcha"
+        val target = if (toExternal) {
+            val bar = primary() ?: return "No hay pantalla externa"
+            bar.uniqueId ?: uniqueId(bar.display.displayId)?.also { bar.uniqueId = it } ?: return "No se pudo identificar la pantalla"
+        } else {
+            ""
+        }
+        if (!force && toExternal == pointerOnExternal) return null
+        var error: String? = null
+        for (d in physicalPointers()) {
+            Bridge.associate(false, d.descriptor, target)?.let { error = it }
+        }
+        // El raton del panel tactil sigue al fisico: al volver a la tablet, vuelve el tambien.
+        Bridge.associate(true, Bridge.PAD_PORT, target)?.let { error = it }
+        // Y los teclados fisicos escriben donde este el puntero, no donde este el foco.
+        for (d in physicalKeyboards()) {
+            Bridge.associate(false, d.descriptor, target)?.let { error = it }
+        }
+        pointerOnExternal = toExternal && error == null
+        return error
+    }
+
+    fun togglePointer() = App.io.execute { routePointer(!pointerOnExternal) }
+
+    /** El raton toco el borde: pasa a la otra pantalla. Con rebote para que no oscile. */
+    internal fun edgeHit(event: MotionEvent, toExternal: Boolean) {
+        if (!event.isFromSource(InputDevice.SOURCE_MOUSE) && !event.isFromSource(InputDevice.SOURCE_TOUCHPAD)) return
+        if (event.device?.name == PAD_NAME) return
+        val now = System.currentTimeMillis()
+        if (now - lastRoute < 900) return
+        lastRoute = now
+        App.io.execute { routePointer(toExternal) }
+    }
+
+    /** Franja de 3 px en el borde de la tablet: cuando el raton llega a ella, salta al monitor. */
+    private fun addTabletEdge() {
+        if (tabletEdge != null) return
+        val wm = app.getSystemService(WindowManager::class.java)
+        val v = View(app)
+        v.setOnHoverListener { _, e -> edgeHit(e, toExternal = true); false }
+        try {
+            wm.addView(v, edgeParams(if (monitorOnRight) Gravity.END else Gravity.START))
+            tabletEdge = v
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun removeTabletEdge() {
+        val v = tabletEdge ?: return
+        tabletEdge = null
+        try {
+            app.getSystemService(WindowManager::class.java).removeViewImmediate(v)
+        } catch (_: Exception) {
+        }
+    }
+
+    internal fun edgeParams(gravity: Int) = WindowManager.LayoutParams(
+        3, WindowManager.LayoutParams.MATCH_PARENT,
+        WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+        PixelFormat.TRANSLUCENT,
+    ).apply {
+        this.gravity = gravity or Gravity.CENTER_VERTICAL
+        title = "SmartDeck borde"
+        layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+    }
+}

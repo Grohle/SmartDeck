@@ -1,0 +1,176 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Se conceden por adb (puente.sh). Sin Internet, sin acceso a archivos y sin servicio de accesibilidad:
+         Play Protect bloquea las apps instaladas a mano que los piden, y el puente los hace innecesarios. -->
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" tools:ignore="ProtectedPermissions" />
+    <uses-permission android:name="android.permission.WRITE_SETTINGS" tools:ignore="ProtectedPermissions" />
+    <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- Solo para hablar con el servicio de depuracion de la propia tablet (127.0.0.1), arrancar
+         el puente sin PC y descargar las actualizaciones de GitHub. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Para el aviso de "pantalla externa conectada" (Android 13+ lo pide explicito). -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Para que la app pueda instalarse sus propias actualizaciones (con confirmacion en pantalla). -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+
+    <application
+        android:name=".App"
+        android:allowBackup="true"
+        android:icon="@mipmap/ic_launcher"
+        android:label="SmartDeck"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.SmartDeck">
+
+        <activity
+            android:name=".ui.MainActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode"
+            android:exported="true"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- Al encender la tablet se despierta la app, que repone el puente sola. -->
+        <receiver
+            android:name=".bridge.BootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Lupa por icono: no muestra nada propio, solo dispara la capa flotante. -->
+        <activity
+            android:name=".lupa.LupaActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_lupa"
+            android:label="Lupa"
+            android:launchMode="singleTask"
+            android:noHistory="true"
+            android:taskAffinity="com.smartdeck.app.lupa"
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- Lupa alojada en una pantalla translucida: solo si falta el permiso de superposicion. -->
+        <activity
+            android:name=".lupa.LupaHostActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:taskAffinity="com.smartdeck.app.lupahost"
+            android:theme="@style/Theme.Lupa"
+            android:windowSoftInputMode="stateAlwaysVisible|adjustResize" />
+
+        <!-- Fondo e iconos del escritorio en una pantalla externa. -->
+        <activity
+            android:name=".dex.DesktopActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|keyboard|keyboardHidden|navigation|uiMode"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:label="Escritorio"
+            android:launchMode="singleTask"
+            android:resizeableActivity="true"
+            android:taskAffinity="com.smartdeck.app.desktop"
+            android:theme="@style/Theme.Desktop" />
+
+        <!-- Aloja el escritorio virtual: la pantalla que crea el puente se pinta en este SurfaceView.
+             Exportada para poder abrirla desde fuera (atajo, adb, automatizacion); no expone datos. -->
+        <activity
+            android:name=".dex.DexHostActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|keyboard|keyboardHidden|navigation|uiMode"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:label="Escritorio virtual"
+            android:launchMode="singleTask"
+            android:resizeableActivity="true"
+            android:screenOrientation="sensorLandscape"
+            android:taskAffinity="com.smartdeck.app.vdesk"
+            android:theme="@style/Theme.Desktop" />
+
+        <!-- Abre el panel tactil desde el aviso de pantalla externa o desde fuera. No pinta nada. -->
+        <activity
+            android:name=".dex.TouchpadActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:theme="@android:style/Theme.NoDisplay" />
+
+        <!-- Lanza un espacio guardado desde un acceso directo del escritorio. -->
+        <activity
+            android:name=".deck.SpaceLaunchActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:taskAffinity="com.smartdeck.app.space"
+            android:theme="@android:style/Theme.NoDisplay" />
+
+        <!-- Recibe el binder del puente (proceso con uid shell arrancado por adb). -->
+        <provider
+            android:name=".bridge.BridgeProvider"
+            android:authorities="com.smartdeck.app.bridge"
+            android:exported="true"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+
+        <!-- Resultado de la sesion de instalacion del actualizador: lanza la confirmacion del sistema. -->
+        <receiver
+            android:name=".sys.UpdateReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.smartdeck.app.UPDATE_STATUS" />
+            </intent-filter>
+        </receiver>
+
+        <service
+            android:name=".svc.MosaicTile"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_mosaic"
+            android:label="Mosaico"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".svc.DesktopTile"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_desktop"
+            android:label="Modo escritorio"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="true" />
+        </service>
+        <service
+            android:name=".svc.RamTile"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_ram"
+            android:label="Liberar RAM"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+    </application>
+</manifest>

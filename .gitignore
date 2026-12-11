@@ -1,0 +1,10 @@
+# Compilado y basura local
+.gradle/
+build/
+app/build/
+.kotlin/
+local.properties
+*.iml
+.idea/
+# Los logs del debloat son del equipo que lo ejecuta
+debloat/debloat.log

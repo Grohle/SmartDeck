@@ -1,0 +1,1293 @@
+package com.smartdeck.app.bridge;
+
+import android.content.AttributionSource;
+import android.annotation.SuppressLint;
+import android.os.Binder;
+import android.os.Bundle;
+import android.os.IBinder;
+import android.os.Parcel;
+import android.os.Process;
+
+import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStreamReader;
+import java.io.InputStream;
+import java.lang.reflect.Method;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * Puente con privilegios de shell. No es parte de la app en ejecucion: lo arranca adb con
+ * app_process (uid 2000) y entrega un Binder a SmartDeck a traves de su ContentProvider.
+ * Solo acepta llamadas del uid de SmartDeck, asi que ninguna otra app puede usarlo.
+ */
+public final class Daemon {
+    static final String AUTHORITY = "com.smartdeck.app.bridge";
+    static final int TX_EXEC = 1;
+    static final int TX_PING = 2;
+    /** Hacia la app: nombre de la accion de un atajo de teclado. */
+    static final int TX_HOTKEY = 10;
+    /** Hacia la app: deslizamiento rapido de un dedo (x0, y0, x1, y1 en diezmilesimas del panel, ms). */
+    static final int TX_SWIPE = 11;
+    /** Asocia (o desasocia, con pantalla vacia) un dispositivo de entrada a una pantalla. */
+    static final int TX_ASSOC = 20;
+    static final int TX_PAD_START = 30;
+    static final int TX_PAD_EVENTS = 31;
+    static final int TX_PAD_STOP = 32;
+    /** Gestion nativa de ventanas: listar tareas y minimizar, restaurar, mover, redimensionar o cerrar. */
+    static final int TX_WM = 40;
+    /** Pantalla virtual: "create ANCHO ALTO DPI HERTZ", "resize ID ANCHO ALTO DPI", "surface ID",
+     *  "release ID". El Surface va en el Parcel detras de la orden cuando hace falta. */
+    static final int TX_DISPLAY = 50;
+    /** Hacia el puente: inyectar un evento de entrada (MotionEvent o KeyEvent) en una pantalla. */
+    static final int TX_INPUT = 51;
+    /** Puerto ficticio del panel tactil virtual; la asociacion a pantalla se hace por este nombre. */
+    static final String PAD_PORT = "smartdeck/touchpad";
+
+    private static int appUid;
+    private static final java.util.List<java.lang.Process> CHILDREN =
+            java.util.Collections.synchronizedList(new java.util.ArrayList<>());
+    private static volatile IBinder appBinder;
+    private static final IBinder SERVICE = new Binder() {
+        @Override
+        protected boolean onTransact(int code, Parcel data, Parcel reply, int flags) {
+            if (Binder.getCallingUid() != appUid) return false;
+            if (code == TX_PING) {
+                reply.writeInt(Process.myUid());
+                return true;
+            }
+            if (code == TX_ASSOC) {
+                boolean byPort = data.readInt() == 1;
+                String device = data.readString();
+                String display = data.readString();
+                reply.writeString(associate(byPort, device, display));
+                return true;
+            }
+            if (code == TX_WM) {
+                reply.writeString(wm(data.readString()));
+                return true;
+            }
+            if (code == TX_DISPLAY) {
+                reply.writeString(displayCmd(data.readString(), data));
+                return true;
+            }
+            if (code == TX_INPUT) {
+                int displayId = data.readInt();
+                android.view.InputEvent ev = (android.view.InputEvent)
+                        data.readParcelable(android.view.InputEvent.class.getClassLoader());
+                if (ev != null) inject(displayId, ev);
+                return true;
+            }
+            if (code == TX_PAD_START) {
+                reply.writeString(padStart());
+                return true;
+            }
+            if (code == TX_PAD_EVENTS) {
+                padEvents(data.createIntArray());
+                return true;
+            }
+            if (code == TX_PAD_STOP) {
+                padStop();
+                return true;
+            }
+            if (code == TX_EXEC) {
+                String cmd = data.readString();
+                int timeoutMs = data.readInt();
+                String[] out = new String[1];
+                int exit = exec(cmd, timeoutMs, out);
+                reply.writeInt(exit);
+                reply.writeString(out[0]);
+                return true;
+            }
+            return false;
+        }
+    };
+
+    public static void main(String[] args) throws Exception {
+        exemptHiddenApis();
+        appUid = Integer.parseInt(args[0]);
+        System.out.println("smartdeck bridge: uid propio " + Process.myUid() + ", app " + appUid);
+        // Al terminar, se lleva consigo los procesos auxiliares (lectores de teclas y toques, raton virtual).
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            for (java.lang.Process c : CHILDREN) {
+                try {
+                    c.destroyForcibly();
+                } catch (Throwable ignored) {
+                }
+            }
+        }));
+        Thread keys = new Thread(Daemon::hotkeys, "hotkeys");
+        keys.setDaemon(true);
+        keys.start();
+        Thread touch = new Thread(Daemon::touches, "touches");
+        touch.setDaemon(true);
+        touch.start();
+        startDisplayThread();
+        while (true) {
+            try {
+                IBinder app = send();
+                if (app != null) {
+                    appBinder = app;
+                    System.out.println("smartdeck bridge: binder entregado a la app");
+                    final Object gate = new Object();
+                    final boolean[] dead = {false};
+                    app.linkToDeath(() -> {
+                        synchronized (gate) {
+                            dead[0] = true;
+                            gate.notifyAll();
+                        }
+                    }, 0);
+                    synchronized (gate) {
+                        while (!dead[0]) gate.wait();
+                    }
+                    appBinder = null;
+                }
+            } catch (Throwable t) {
+                System.out.println("smartdeck bridge: " + t);
+            }
+            // La app murio o no respondio: se le vuelve a entregar el binder al rato.
+            Thread.sleep(1500);
+        }
+    }
+
+    /** Entrega el binder al provider de la app y devuelve el token de vida de la app. */
+    private static IBinder send() throws Exception {
+        Class<?> sm = Class.forName("android.os.ServiceManager");
+        IBinder amBinder = (IBinder) sm.getMethod("getService", String.class).invoke(null, "activity");
+        Object am = Class.forName("android.app.IActivityManager$Stub")
+                .getMethod("asInterface", IBinder.class).invoke(null, amBinder);
+        IBinder token = new Binder();
+        Object holder = am.getClass()
+                .getMethod("getContentProviderExternal", String.class, int.class, IBinder.class, String.class)
+                .invoke(am, AUTHORITY, 0, token, "smartdeck");
+        if (holder == null) return null;
+        try {
+            Object provider = holder.getClass().getField("provider").get(holder);
+            if (provider == null) return null;
+            Bundle extras = new Bundle();
+            extras.putBinder("b", SERVICE);
+            AttributionSource source = new AttributionSource.Builder(Process.myUid())
+                    .setPackageName("com.android.shell").build();
+            Method call = provider.getClass().getMethod("call",
+                    AttributionSource.class, String.class, String.class, String.class, Bundle.class);
+            Bundle result = (Bundle) call.invoke(provider, source, AUTHORITY, "bridge", null, extras);
+            return result == null ? null : result.getBinder("app");
+        } finally {
+            try {
+                am.getClass().getMethod("removeContentProviderExternalAsUser",
+                        String.class, IBinder.class, int.class).invoke(am, AUTHORITY, token, 0);
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    /**
+     * Atajos de teclado globales. Lee los eventos de tecla del sistema (getevent) solo para
+     * reconocer las combinaciones de abajo; no guarda ni reenvia ninguna otra pulsacion: a la
+     * app unicamente le llega el nombre de la accion.
+     */
+    private static void hotkeys() {
+        while (true) {
+            try {
+                java.lang.Process p = new ProcessBuilder("getevent", "-lq").redirectErrorStream(true).start();
+                CHILDREN.add(p);
+                BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream()));
+                boolean ctrl = false, alt = false;
+                String line;
+                while ((line = r.readLine()) != null) {
+                    String[] t = line.trim().split("\\s+");
+                    if (t.length < 4 || !"EV_KEY".equals(t[1])) continue;
+                    String key = t[2];
+                    boolean down = "DOWN".equals(t[3]);
+                    boolean up = "UP".equals(t[3]);
+                    if (key.equals("KEY_LEFTCTRL") || key.equals("KEY_RIGHTCTRL")) {
+                        if (down) ctrl = true; else if (up) ctrl = false;
+                        continue;
+                    }
+                    if (key.equals("KEY_LEFTALT") || key.equals("KEY_RIGHTALT")) {
+                        if (down) alt = true; else if (up) alt = false;
+                        continue;
+                    }
+                    if (!down || !alt) continue;
+                    String action = null;
+                    if (!ctrl) {
+                        if (key.equals("KEY_SPACE")) action = "lupa";
+                    } else {
+                        switch (key) {
+                            case "KEY_T": action = "tile"; break;
+                            case "KEY_G": action = "grid"; break;
+                            case "KEY_LEFT": action = "left"; break;
+                            case "KEY_RIGHT": action = "right"; break;
+                            case "KEY_UP": action = "max"; break;
+                            case "KEY_1": action = "col1"; break;
+                            case "KEY_2": action = "col2"; break;
+                            case "KEY_3": action = "col3"; break;
+                            case "KEY_M": action = "pointer"; break;
+                            case "KEY_D": action = "desktop"; break;
+                            case "KEY_DOWN": action = "minimize"; break;
+                            case "KEY_W": action = "close"; break;
+                            case "KEY_P": action = "touchpad"; break;
+                            default: break;
+                        }
+                    }
+                    IBinder app = appBinder;
+                    if (action == null || app == null) continue;
+                    Parcel data = Parcel.obtain();
+                    try {
+                        data.writeString(action);
+                        app.transact(TX_HOTKEY, data, null, IBinder.FLAG_ONEWAY);
+                    } catch (Exception ignored) {
+                    } finally {
+                        data.recycle();
+                    }
+                }
+            } catch (Throwable t) {
+                System.out.println("smartdeck bridge (teclas): " + t);
+            }
+            try {
+                Thread.sleep(3000);
+            } catch (InterruptedException e) {
+                return;
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ ventanas
+
+    private static Object atm() throws Exception {
+        return Class.forName("android.app.ActivityTaskManager").getMethod("getService").invoke(null);
+    }
+
+    /** Escala con la que HyperOS dibuja cada ventana libre, por id de tarea. */
+    private static java.util.Map<Integer, Float> scales() {
+        java.util.Map<Integer, Float> out = new java.util.HashMap<>();
+        for (String name : new String[]{"miui.app.MiuiFreeFormManager", "android.app.MiuiFreeFormManager"}) {
+            try {
+                Class<?> c = Class.forName(name);
+                java.util.List<?> list = (java.util.List<?>) c
+                        .getMethod("getAllFreeFormStackInfosOnDisplay", int.class).invoke(null, -1);
+                if (list == null) continue;
+                for (Object o : list) {
+                    int id = o.getClass().getField("stackId").getInt(o);
+                    float scale = o.getClass().getField("freeFormScale").getFloat(o);
+                    out.put(id, scale);
+                }
+                return out;
+            } catch (Throwable ignored) {
+            }
+        }
+        return out;
+    }
+
+    /** Datos de una tarea raiz por id, o null. */
+    private static Object rootTask(Object atm, int id) throws Exception {
+        java.util.List<?> roots = (java.util.List<?>) atm.getClass().getMethod("getAllRootTaskInfos").invoke(atm);
+        for (Object r : roots) if (r.getClass().getField("taskId").getInt(r) == id) return r;
+        return null;
+    }
+
+    private static Object windowConf(Object task) throws Exception {
+        Object conf = task.getClass().getField("configuration").get(task);
+        return conf.getClass().getField("windowConfiguration").get(conf);
+    }
+
+    private static int modeOf(Object task) throws Exception {
+        Object wc = windowConf(task);
+        return (Integer) wc.getClass().getMethod("getWindowingMode").invoke(wc);
+    }
+
+    private static int typeOf(Object task) throws Exception {
+        Object wc = windowConf(task);
+        return (Integer) wc.getClass().getMethod("getActivityType").invoke(wc);
+    }
+
+    private static final Class<?> WCT;
+    private static final Class<?> TOKEN;
+
+    static {
+        Class<?> a = null, b = null;
+        try {
+            a = Class.forName("android.window.WindowContainerTransaction");
+            b = Class.forName("android.window.WindowContainerToken");
+        } catch (Throwable ignored) {
+        }
+        WCT = a;
+        TOKEN = b;
+    }
+
+    private static void apply(Object wct) throws Exception {
+        Class<?> woC = Class.forName("android.window.WindowOrganizer");
+        woC.getMethod("applyTransaction", WCT).invoke(woC.getConstructor().newInstance(), wct);
+    }
+
+    private static Object token(Object task) throws Exception {
+        return task.getClass().getField("token").get(task);
+    }
+
+    private static void resize(Object atm, int id, android.graphics.Rect r) throws Exception {
+        atm.getClass().getMethod("resizeTask", int.class, android.graphics.Rect.class, int.class).invoke(atm, id, r, 0);
+    }
+
+    /**
+     * Abre una app directamente como ventana (modo multiventana de Android, a tamano real) en la
+     * pantalla y con los limites dados. Se hace desde aqui porque solo el sistema o adb pueden
+     * elegir el modo de ventana al lanzar.
+     */
+    private static String start(String component, int display, android.graphics.Rect bounds) throws Exception {
+        android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_MAIN)
+                .addCategory(android.content.Intent.CATEGORY_LAUNCHER)
+                .setComponent(android.content.ComponentName.unflattenFromString(component))
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+        android.app.ActivityOptions o = android.app.ActivityOptions.makeBasic();
+        o.setLaunchDisplayId(display);
+        if (bounds != null) {
+            android.app.ActivityOptions.class.getMethod("setLaunchWindowingMode", int.class).invoke(o, 6);
+            o.setLaunchBounds(bounds);
+        }
+        android.os.Bundle b = o.toBundle();
+        Object atm = atm();
+        for (java.lang.reflect.Method m : atm.getClass().getMethods()) {
+            if (!m.getName().equals("startActivityAsUser")) continue;
+            Class<?>[] p = m.getParameterTypes();
+            Object[] args = new Object[p.length];
+            int strings = 0;
+            for (int k = 0; k < p.length; k++) {
+                if (p[k] == android.content.Intent.class) args[k] = i;
+                else if (p[k] == android.os.Bundle.class) args[k] = b;
+                else if (p[k] == String.class) args[k] = strings++ == 0 ? "com.android.shell" : null;
+                else if (p[k] == int.class) args[k] = 0;
+                else args[k] = null;
+            }
+            Object res = m.invoke(atm, args);
+            return (res instanceof Integer && (Integer) res >= 0 && (Integer) res < 100) ? "ok" : "ERR inicio " + res;
+        }
+        return "ERR sin startActivityAsUser";
+    }
+
+    /**
+     * Escribe un ajuste del sistema (tabla system, secure o global), o lo borra si [value] es
+     * nulo, igual que "settings put" pero sin lanzar un proceso. Es el respaldo de la app para
+     * los ajustes que Android no le deja escribir directamente.
+     */
+    private static String setting(String table, String key, String value) throws Exception {
+        if (!table.equals("system") && !table.equals("secure") && !table.equals("global")) return "ERR tabla desconocida";
+        Class<?> sm = Class.forName("android.os.ServiceManager");
+        IBinder amBinder = (IBinder) sm.getMethod("getService", String.class).invoke(null, "activity");
+        Object am = Class.forName("android.app.IActivityManager$Stub")
+                .getMethod("asInterface", IBinder.class).invoke(null, amBinder);
+        IBinder token = new Binder();
+        Object holder = am.getClass()
+                .getMethod("getContentProviderExternal", String.class, int.class, IBinder.class, String.class)
+                .invoke(am, "settings", 0, token, "smartdeck");
+        if (holder == null) return "ERR sin proveedor de ajustes";
+        try {
+            Object provider = holder.getClass().getField("provider").get(holder);
+            Bundle extras = new Bundle();
+            extras.putInt("_user", 0);
+            if (value != null) extras.putString("value", value);
+            AttributionSource source = new AttributionSource.Builder(Process.myUid())
+                    .setPackageName("com.android.shell").build();
+            Method call = provider.getClass().getMethod("call",
+                    AttributionSource.class, String.class, String.class, String.class, Bundle.class);
+            call.invoke(provider, source, "settings", (value == null ? "DELETE_" : "PUT_") + table, key, extras);
+            return "ok";
+        } finally {
+            try {
+                am.getClass().getMethod("removeContentProviderExternalAsUser",
+                        String.class, IBinder.class, int.class).invoke(am, "settings", token, 0);
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    /**
+     * Fija por donde suena lo multimedia (musica, video, juegos): "audio auto" deja decidir a
+     * Android; "audio TIPO [DIRECCION]" fuerza un dispositivo (tipo de AudioDeviceInfo).
+     */
+    private static String audio(String[] a) throws Exception {
+        Class<?> system = Class.forName("android.media.AudioSystem");
+        Class<?> strategyClass = Class.forName("android.media.audiopolicy.AudioProductStrategy");
+        java.util.List<?> strategies = (java.util.List<?>) strategyClass.getMethod("getAudioProductStrategies").invoke(null);
+        int[] usages = {android.media.AudioAttributes.USAGE_MEDIA, android.media.AudioAttributes.USAGE_GAME};
+        java.util.Set<Integer> ids = new java.util.LinkedHashSet<>();
+        for (Object s : strategies) {
+            for (int usage : usages) {
+                Object attrs = new android.media.AudioAttributes.Builder().setUsage(usage).build();
+                if ((Boolean) strategyClass.getMethod("supportsAudioAttributes", android.media.AudioAttributes.class).invoke(s, attrs)) {
+                    ids.add((Integer) strategyClass.getMethod("getId").invoke(s));
+                }
+            }
+        }
+        if (ids.isEmpty()) return "ERR sin estrategia de audio multimedia";
+        boolean auto = a.length < 2 || a[1].equals("auto");
+        java.util.List<Object> devices = new java.util.ArrayList<>();
+        if (!auto) {
+            devices.add(Class.forName("android.media.AudioDeviceAttributes").getConstructor(int.class, int.class, String.class)
+                    .newInstance(2, Integer.parseInt(a[1]), a.length > 2 ? a[2] : ""));
+        }
+        for (int id : ids) {
+            if (auto) {
+                system.getMethod("clearDevicesRoleForStrategy", int.class, int.class).invoke(null, id, 1);
+            } else {
+                Object r = system.getMethod("setDevicesRoleForStrategy", int.class, int.class, java.util.List.class)
+                        .invoke(null, id, 1, devices);
+                if (!Integer.valueOf(0).equals(r)) return "ERR el sistema rechazo la salida de sonido (" + r + ")";
+            }
+        }
+        return "ok";
+    }
+
+    /**
+     * Operaciones de ventana con el gestor de ventanas de Android, sin lanzar comandos:
+     *   list                       una linea por tarea, de delante a atras:
+     *                              id;pantalla;visible;foco;modo;l,t,r,b;escala;componente
+     *   start COMP PANT L T R B    abrir una app ya como ventana en esa pantalla
+     *   win ID L T R B             convertir en ventana (modo multiventana) con esos limites
+     *   bounds ID L T R B          mover y redimensionar
+     *   hide ID / show ID          minimizar / restaurar y traer al frente
+     *   front ID                   traer al frente
+     *   mode ID N                  modo de ventana (1 pantalla completa, 5 libre, 6 multiventana)
+     *   close ID                   cerrar la tarea
+     *   display ID N               llevar la tarea a otra pantalla
+     *   deskinit ID                preparar el fondo de escritorio ID: no enfocable (asi tocarlo no
+     *                              lo trae delante), oculta el inicio de HyperOS de esa pantalla
+     *                              y deja las apps por encima
+     * Devuelve "ok", la lista, o "ERR motivo".
+     */
+    private static String wm(String command) {
+        try {
+            String[] a = command.trim().split(" ");
+            Object atm = atm();
+            java.util.List<?> roots = (java.util.List<?>) atm.getClass().getMethod("getAllRootTaskInfos").invoke(atm);
+            if (a[0].equals("list")) {
+                java.util.Map<Integer, Float> scale = scales();
+                StringBuilder sb = new StringBuilder();
+                for (Object r : roots) {
+                    Class<?> k = r.getClass();
+                    Object top = k.getField("topActivity").get(r);
+                    if (top == null) continue;
+                    int id = k.getField("taskId").getInt(r);
+                    android.graphics.Rect b = (android.graphics.Rect) k.getField("bounds").get(r);
+                    int mode = modeOf(r);
+                    if (typeOf(r) != 1) continue; // solo apps normales: ni el inicio ni recientes
+                    boolean focused = false;
+                    try {
+                        focused = k.getField("isFocused").getBoolean(r);
+                    } catch (Throwable ignored) {
+                    }
+                    Float sc = mode == 5 ? scale.get(id) : null;
+                    sb.append(id).append(';').append(k.getField("displayId").getInt(r)).append(';')
+                            .append(k.getField("visible").getBoolean(r) ? 1 : 0).append(';')
+                            .append(focused ? 1 : 0).append(';').append(mode).append(';')
+                            .append(b.left).append(',').append(b.top).append(',').append(b.right).append(',').append(b.bottom)
+                            .append(';').append(sc == null ? 1f : sc).append(';')
+                            .append(((android.content.ComponentName) top).flattenToShortString()).append('\n');
+                }
+                return sb.toString();
+            }
+            if (a[0].equals("audio")) return audio(a);
+            if (a[0].equals("setting")) {
+                // setting TABLA CLAVE [VALOR]: sin valor, borra el ajuste. El valor puede llevar espacios.
+                String[] p = command.trim().split(" ", 4);
+                return setting(p[1], p[2], p.length > 3 ? p[3] : null);
+            }
+            if (a[0].equals("start")) {
+                android.graphics.Rect r = a.length >= 7 ? new android.graphics.Rect(Integer.parseInt(a[3]),
+                        Integer.parseInt(a[4]), Integer.parseInt(a[5]), Integer.parseInt(a[6])) : null;
+                return start(a[1], Integer.parseInt(a[2]), r);
+            }
+            int id = Integer.parseInt(a[1]);
+            if (a[0].equals("close")) {
+                atm.getClass().getMethod("removeTask", int.class).invoke(atm, id);
+                return "ok";
+            }
+            Object task = null;
+            for (Object r : roots) if (r.getClass().getField("taskId").getInt(r) == id) task = r;
+            if (task == null) return "ERR no existe la tarea " + id;
+            Object token = token(task);
+            int display = task.getClass().getField("displayId").getInt(task);
+            Object wct = WCT.getConstructor().newInstance();
+            switch (a[0]) {
+                case "display": {
+                    int to = Integer.parseInt(a[2]);
+                    atm.getClass().getMethod("moveRootTaskToDisplay", int.class, int.class).invoke(atm, id, to);
+                    if (to == 0 && modeOf(task) == 6) {
+                        // De vuelta en la tablet deja de ser ventana: pantalla completa, como cualquier app.
+                        Thread.sleep(200);
+                        WCT.getMethod("setWindowingMode", TOKEN, int.class).invoke(wct, token, 0);
+                        WCT.getMethod("setBounds", TOKEN, android.graphics.Rect.class).invoke(wct, token, new android.graphics.Rect());
+                        apply(wct);
+                    }
+                    return "ok";
+                }
+                case "bounds":
+                case "win": {
+                    android.graphics.Rect r = new android.graphics.Rect(Integer.parseInt(a[2]), Integer.parseInt(a[3]),
+                            Integer.parseInt(a[4]), Integer.parseInt(a[5]));
+                    if (a[0].equals("win") && modeOf(task) != 6) {
+                        // El cambio de modo se pide con unos limites un pixel distintos: el ajuste final
+                        // va por resizeTask, que es lo que hace que el sistema recoloque de verdad.
+                        android.graphics.Rect near = new android.graphics.Rect(r.left + 1, r.top + 1, r.right, r.bottom);
+                        WCT.getMethod("setWindowingMode", TOKEN, int.class).invoke(wct, token, 6);
+                        WCT.getMethod("setBounds", TOKEN, android.graphics.Rect.class).invoke(wct, token, near);
+                        apply(wct);
+                        for (int n = 0; n < 15; n++) {
+                            Thread.sleep(100);
+                            Object now = rootTask(atm, id);
+                            if (now == null) return "ERR la tarea desaparecio";
+                            if (modeOf(now) == 6) break;
+                        }
+                        Thread.sleep(250);
+                    }
+                    resize(atm, id, r);
+                    for (int n = 0; n < 2; n++) {
+                        Thread.sleep(150);
+                        Object now = rootTask(atm, id);
+                        if (now == null) break;
+                        if (r.equals(now.getClass().getField("bounds").get(now))) break;
+                        resize(atm, id, r);
+                    }
+                    return "ok";
+                }
+                case "deskinit": {
+                    WCT.getMethod("setFocusable", TOKEN, boolean.class).invoke(wct, token, false);
+                    for (int n = roots.size() - 1; n >= 0; n--) {
+                        Object r = roots.get(n);
+                        if (r == task || r.getClass().getField("displayId").getInt(r) != display) continue;
+                        int type = typeOf(r);
+                        if (type == 2) {
+                            WCT.getMethod("setHidden", TOKEN, boolean.class).invoke(wct, token(r), true);
+                        } else if (type == 1 && r.getClass().getField("topActivity").get(r) != null) {
+                            WCT.getMethod("reorder", TOKEN, boolean.class).invoke(wct, token(r), true);
+                        }
+                    }
+                    break;
+                }
+                case "hide":
+                    WCT.getMethod("setHidden", TOKEN, boolean.class).invoke(wct, token, true);
+                    break;
+                case "show":
+                    WCT.getMethod("setHidden", TOKEN, boolean.class).invoke(wct, token, false);
+                    WCT.getMethod("reorder", TOKEN, boolean.class).invoke(wct, token, true);
+                    break;
+                case "front":
+                    WCT.getMethod("reorder", TOKEN, boolean.class).invoke(wct, token, true);
+                    break;
+                case "mode":
+                    WCT.getMethod("setWindowingMode", TOKEN, int.class).invoke(wct, token, Integer.parseInt(a[2]));
+                    break;
+                default:
+                    return "ERR operacion desconocida";
+            }
+            apply(wct);
+            return "ok";
+        } catch (java.lang.reflect.InvocationTargetException e) {
+            return "ERR " + e.getCause();
+        } catch (Throwable t) {
+            return "ERR " + t;
+        }
+    }
+
+    // --------------------------------------------------------- pantalla virtual
+
+    /** Flags de VirtualDisplay (DisplayManager.VIRTUAL_DISPLAY_FLAG_*; casi todos @hide). */
+    static final int VD_PUBLIC = 1;                  // visible para las apps: si no, es privada
+    static final int VD_SECURE = 1 << 2;
+    static final int VD_OWN_CONTENT_ONLY = 1 << 3;  // no duplica el contenido de la tablet
+    static final int VD_SUPPORTS_TOUCH = 1 << 6;
+    static final int VD_DECORATIONS = 1 << 9;       // como un monitor de verdad: admite overlays (barra)
+    static final int VD_TRUSTED = 1 << 10;
+    static final int VD_OWN_DISPLAY_GROUP = 1 << 11;
+    static final int VD_ALWAYS_UNLOCKED = 1 << 12;
+    static final int VD_TOUCH_FEEDBACK_DISABLED = 1 << 13;
+    static final int VD_OWN_FOCUS = 1 << 14;
+    static final int VD_DEVICE_DISPLAY_GROUP = 1 << 15;
+    static final int VD_STEAL_TOP_FOCUS_DISABLED = 1 << 16;
+
+    /** De mas completo a mas simple: el primero que acepte el sistema gana. */
+    static final int[] VD_TIERS = {
+            VD_PUBLIC | VD_OWN_CONTENT_ONLY | VD_SUPPORTS_TOUCH | VD_TRUSTED | VD_OWN_DISPLAY_GROUP |
+                    VD_ALWAYS_UNLOCKED | VD_TOUCH_FEEDBACK_DISABLED | VD_OWN_FOCUS |
+                    VD_DEVICE_DISPLAY_GROUP | VD_STEAL_TOP_FOCUS_DISABLED,
+            VD_PUBLIC | VD_DECORATIONS | VD_OWN_CONTENT_ONLY | VD_SUPPORTS_TOUCH | VD_TRUSTED |
+                    VD_ALWAYS_UNLOCKED | VD_TOUCH_FEEDBACK_DISABLED | VD_OWN_FOCUS |
+                    VD_DEVICE_DISPLAY_GROUP | VD_STEAL_TOP_FOCUS_DISABLED,
+            VD_PUBLIC | VD_OWN_CONTENT_ONLY | VD_SUPPORTS_TOUCH | VD_TRUSTED,
+    };
+
+    private static android.content.Context shellCtx;
+    private static Object displayMgr;
+    private static final java.util.Map<Integer, Object> VDISPLAYS =
+            java.util.Collections.synchronizedMap(new java.util.HashMap<Integer, Object>());
+    private static volatile android.os.Handler displayHandler;
+    private static String vdFailure = "";
+    private static int vdSerial = 0;
+
+    /**
+     * Hilo con Looper para las operaciones de pantalla: VirtualDisplay crea un Handler en el hilo
+     * que la crea, y los hilos de binder del puente no tienen uno. Todo (crear DisplayManager,
+     * crear, redimensionar, soltar) pasa por aqui.
+     */
+    private static void startDisplayThread() throws InterruptedException {
+        final java.util.concurrent.CountDownLatch ready = new java.util.concurrent.CountDownLatch(1);
+        Thread t = new Thread(() -> {
+            android.os.Looper.prepare();
+            displayHandler = new android.os.Handler(android.os.Looper.myLooper());
+            ready.countDown();
+            android.os.Looper.loop();
+        }, "pantallas");
+        t.setDaemon(true);
+        t.start();
+        ready.await(2, java.util.concurrent.TimeUnit.SECONDS);
+    }
+
+    /**
+     * Crea una pantalla con contenido propio que se pinta en el Surface dado (un SurfaceView de
+     * la app, normalmente). Solo el shell puede: una app normal no tiene CAPTURE_VIDEO_OUTPUT.
+     * Tras crearla, el teclado en pantalla se queda en la tablet aunque el foco este alli.
+     */
+    private static String displayCmd(String command, Parcel data) {
+        android.os.Handler h = displayHandler;
+        if (h == null) return "ERR sin hilo de pantallas";
+        final String[] out = new String[1];
+        final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+        boolean posted = h.post(() -> {
+            try {
+                out[0] = displayCmd0(command, data);
+            } catch (Throwable t) {
+                out[0] = "ERR " + t;
+            } finally {
+                done.countDown();
+            }
+        });
+        if (!posted) return "ERR no se pudo encolar";
+        try {
+            if (!done.await(15, java.util.concurrent.TimeUnit.SECONDS)) return "ERR tiempo agotado";
+        } catch (InterruptedException e) {
+            return "ERR interrumpido";
+        }
+        String r = out[0] == null ? "ERR sin resultado" : out[0];
+        if (!r.startsWith("ok")) System.out.println("smartdeck bridge: pantalla virtual: " + r);
+        return r;
+    }
+
+    private static String displayCmd0(String command, Parcel data) {
+        try {
+            String[] a = command.trim().split(" ");
+            if (a[0].equals("create")) {
+                // Pantallas de una app anterior que murio sin soltarlas: no sirven y ocupan sitio.
+                for (java.util.Map.Entry<Integer, Object> e :
+                        new java.util.ArrayList<>(VDISPLAYS.entrySet())) {
+                    try {
+                        Object d = e.getValue().getClass().getMethod("getDisplay").invoke(e.getValue());
+                        if (!(Boolean) d.getClass().getMethod("isValid").invoke(d)) {
+                            try { e.getValue().getClass().getMethod("release").invoke(e.getValue()); } catch (Throwable ignored) {}
+                            VDISPLAYS.remove(e.getKey());
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }
+                if (VDISPLAYS.size() >= 4) return "ERR ya hay demasiadas pantallas";
+                android.view.Surface s = (android.view.Surface)
+                        data.readParcelable(android.view.Surface.class.getClassLoader());
+                if (s == null || !s.isValid()) return "ERR surface invalida";
+                int w = Integer.parseInt(a[1]), h = Integer.parseInt(a[2]), dpi = Integer.parseInt(a[3]);
+                float hz = a.length > 4 ? Float.parseFloat(a[4]) : 0f;
+                String name = "SmartDesk-" + (++vdSerial);
+                Object vd = null;
+                String flags = "";
+                for (int f : VD_TIERS) {
+                    vd = createViaConfig(name, w, h, dpi, s, f, hz);
+                    if (vd == null) vd = createLegacy(name, w, h, dpi, s, f);
+                    if (vd != null) { flags = "0x" + Integer.toHexString(f); break; }
+                }
+                if (vd == null) return "ERR el sistema no creo la pantalla (" + vdFailure + ")";
+                vdFailure = "";
+                Object d = vd.getClass().getMethod("getDisplay").invoke(vd);
+                int id = (Integer) d.getClass().getMethod("getDisplayId").invoke(d);
+                VDISPLAYS.put(id, vd);
+                System.out.println("smartdeck bridge: pantalla virtual " + id + " " + w + "x" + h +
+                        "@" + dpi + " flags " + flags);
+                imePolicy(id, 1);
+                return "ok " + id;
+            }
+            int id = Integer.parseInt(a[1]);
+            Object vd = VDISPLAYS.get(id);
+            if (a[0].equals("ime")) {
+                // Politica de IME de cualquier pantalla (0 local, 1 teclado en la tablet, 2 oculto).
+                imePolicy(id, a.length > 2 ? Integer.parseInt(a[2]) : 1);
+                return "ok";
+            }
+            if (a[0].equals("release")) {
+                if (vd != null) {
+                    try { vd.getClass().getMethod("release").invoke(vd); } catch (Throwable ignored) {}
+                    VDISPLAYS.remove(id);
+                }
+                return "ok";
+            }
+            if (vd == null) return "ERR no existe la pantalla " + id;
+            if (a[0].equals("resize")) {
+                vd.getClass().getMethod("resize", int.class, int.class, int.class)
+                        .invoke(vd, Integer.parseInt(a[2]), Integer.parseInt(a[3]), Integer.parseInt(a[4]));
+                return "ok";
+            }
+            if (a[0].equals("surface")) {
+                android.view.Surface s = (android.view.Surface)
+                        data.readParcelable(android.view.Surface.class.getClassLoader());
+                vd.getClass().getMethod("setSurface", android.view.Surface.class).invoke(vd, s);
+                return "ok";
+            }
+            return "ERR orden desconocida";
+        } catch (java.lang.reflect.InvocationTargetException e) {
+            return "ERR " + e.getCause();
+        } catch (Throwable t) {
+            return "ERR " + t;
+        }
+    }
+
+    /** Creacion moderna (API 31+): VirtualDisplayConfig permite pedir el refresco. */
+    private static Object createViaConfig(String name, int w, int h, int dpi,
+                                          android.view.Surface s, int flags, float hz) {
+        if (hz <= 0f) return null;
+        try {
+            Class<?> b = Class.forName("android.hardware.display.VirtualDisplayConfig$Builder");
+            Object builder = b.getConstructor(String.class, int.class, int.class, int.class)
+                    .newInstance(name, w, h, dpi);
+            b.getMethod("setSurface", android.view.Surface.class).invoke(builder, s);
+            b.getMethod("setFlags", int.class).invoke(builder, flags);
+            b.getMethod("setRequestedRefreshRate", float.class).invoke(builder, hz);
+            Object config = b.getMethod("build").invoke(builder);
+            Class<?> configClass = Class.forName("android.hardware.display.VirtualDisplayConfig");
+            Object dm = displayManager();
+            for (java.lang.reflect.Method m : dm.getClass().getMethods()) {
+                if (!m.getName().equals("createVirtualDisplay")) continue;
+                Class<?>[] p = m.getParameterTypes();
+                if (p.length == 0 || p[0] != configClass) continue;
+                return m.invoke(dm, fill(m, config));
+            }
+        } catch (java.lang.reflect.InvocationTargetException e) {
+            vdFailure = String.valueOf(e.getCause());
+        } catch (Throwable t) {
+            vdFailure = String.valueOf(t);
+        }
+        return null;
+    }
+
+    /** Creacion antigua por si el sistema no conoce VirtualDisplayConfig. */
+    private static Object createLegacy(String name, int w, int h, int dpi,
+                                        android.view.Surface s, int flags) {
+        try {
+            Object dm = displayManager();
+            for (java.lang.reflect.Method m : dm.getClass().getMethods()) {
+                if (!m.getName().equals("createVirtualDisplay")) continue;
+                Class<?>[] p = m.getParameterTypes();
+                if (p.length < 6 || p[0] != String.class) continue;
+                Object[] args = new Object[p.length];
+                args[0] = name;
+                args[1] = w;
+                args[2] = h;
+                args[3] = dpi;
+                args[4] = s;
+                args[5] = flags;
+                for (int k = 6; k < p.length; k++) args[k] = zero(p[k]);
+                return m.invoke(dm, args);
+            }
+        } catch (java.lang.reflect.InvocationTargetException e) {
+            vdFailure = String.valueOf(e.getCause());
+        } catch (Throwable t) {
+            vdFailure = String.valueOf(t);
+        }
+        return null;
+    }
+
+    /** [first] en la posicion 0 y el resto a cero o null, segun pida la firma. */
+    private static Object[] fill(java.lang.reflect.Method m, Object first) {
+        Class<?>[] p = m.getParameterTypes();
+        Object[] args = new Object[p.length];
+        for (int k = 0; k < p.length; k++) args[k] = k == 0 ? first : zero(p[k]);
+        return args;
+    }
+
+    private static Object zero(Class<?> c) {
+        if (c == int.class) return 0;
+        if (c == long.class) return 0L;
+        if (c == float.class) return 0f;
+        if (c == boolean.class) return Boolean.FALSE;
+        if (c == short.class) return (short) 0;
+        if (c == byte.class) return (byte) 0;
+        if (c == char.class) return (char) 0;
+        return null;
+    }
+
+    /**
+     * Contexto de sistema para un app_process sin app: un ActivityThread a mano que se presenta
+     * como com.android.shell, que es la identidad a la que los gestores dan paso.
+     */
+    @SuppressLint("BlockedPrivateApi")
+    private static synchronized android.content.Context shellContext() throws Exception {
+        if (shellCtx != null) return shellCtx;
+        Class<?> at = Class.forName("android.app.ActivityThread");
+        Object thread = null;
+        try {
+            thread = at.getMethod("currentActivityThread").invoke(null);
+        } catch (Throwable ignored) {
+        }
+        if (thread == null) {
+            java.lang.reflect.Constructor<?> c = at.getDeclaredConstructor();
+            c.setAccessible(true);
+            thread = c.newInstance();
+            java.lang.reflect.Field current = at.getDeclaredField("sCurrentActivityThread");
+            current.setAccessible(true);
+            current.set(null, thread);
+            java.lang.reflect.Field systemThread = at.getDeclaredField("mSystemThread");
+            systemThread.setAccessible(true);
+            systemThread.setBoolean(thread, true);
+            try {
+                Class<?> cc = Class.forName("android.app.ConfigurationController");
+                java.lang.reflect.Constructor<?> ctor =
+                        cc.getDeclaredConstructor(Class.forName("android.app.ActivityThreadInternal"));
+                ctor.setAccessible(true);
+                java.lang.reflect.Field controller = at.getDeclaredField("mConfigurationController");
+                controller.setAccessible(true);
+                controller.set(thread, ctor.newInstance(thread));
+            } catch (Throwable ignored) {
+            }
+        }
+        android.content.Context system = (android.content.Context)
+                at.getMethod("getSystemContext").invoke(thread);
+        return shellCtx = new ShellCtx(system);
+    }
+
+    /** Contexto que dice ser el shell: los gestores comprueban paquete y uid juntos. */
+    private static final class ShellCtx extends android.content.ContextWrapper {
+        ShellCtx(android.content.Context base) { super(base); }
+
+        @Override public String getPackageName() { return "com.android.shell"; }
+        @Override public String getOpPackageName() { return "com.android.shell"; }
+        @Override public android.content.Context getApplicationContext() { return this; }
+        @Override public android.content.Context createPackageContext(String packageName, int flags) { return this; }
+        @Override public android.content.AttributionSource getAttributionSource() {
+            return new AttributionSource.Builder(Process.myUid())
+                    .setPackageName("com.android.shell").build();
+        }
+    }
+
+    private static synchronized Object displayManager() throws Exception {
+        if (displayMgr != null) return displayMgr;
+        android.content.Context ctx = shellContext();
+        try {
+            java.lang.reflect.Constructor<?> c = Class.forName("android.hardware.display.DisplayManager")
+                    .getDeclaredConstructor(android.content.Context.class);
+            c.setAccessible(true);
+            displayMgr = c.newInstance(ctx);
+        } catch (Throwable t) {
+            displayMgr = ctx.getSystemService("display");
+        }
+        if (displayMgr == null) throw new IllegalStateException("sin DisplayManager");
+        return displayMgr;
+    }
+
+    /**
+     * Politica de IME: con 1 ("fallback") el teclado en pantalla se muestra en la tablet aunque
+     * el foco este en la pantalla virtual. Sin esto se escribe sin ver nada.
+     */
+    private static void imePolicy(int displayId, int policy) {
+        try {
+            IBinder b = (IBinder) Class.forName("android.os.ServiceManager")
+                    .getMethod("getService", String.class).invoke(null, "window");
+            Object wm = Class.forName("android.view.IWindowManager$Stub")
+                    .getMethod("asInterface", IBinder.class).invoke(null, b);
+            for (java.lang.reflect.Method m : wm.getClass().getMethods()) {
+                if (!m.getName().equals("setDisplayImePolicy")) continue;
+                Class<?>[] p = m.getParameterTypes();
+                if (p.length != 2 || p[0] != int.class || p[1] != int.class) continue;
+                m.invoke(wm, displayId, policy);
+                return;
+            }
+        } catch (Throwable t) {
+            System.out.println("smartdeck bridge: politica de IME para " + displayId + ": " + t);
+        }
+    }
+
+    // ------------------------------------------------------------- inyeccion
+
+    private static Object inputManager;   // InputManager o InputManagerGlobal
+    private static java.lang.reflect.Method injectMethod;
+    private static boolean injectThreeArgs;
+    private static java.lang.reflect.Method setDisplayId;   // InputEvent.setDisplayId, @hide
+
+    /** Inyecta un evento de la app en una pantalla (virtual o real). Si falla, se pierde ese evento. */
+    private static void inject(int displayId, android.view.InputEvent ev) {
+        try {
+            if (displayId < 0) return;
+            synchronized (Daemon.class) {
+                if (injectMethod == null) initInjector();
+            }
+            if (setDisplayId != null) setDisplayId.invoke(ev, displayId);
+            if (injectThreeArgs) injectMethod.invoke(inputManager, ev, 0, -1);
+            else injectMethod.invoke(inputManager, ev, 0);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void initInjector() throws Exception {
+        try {
+            setDisplayId = Class.forName("android.view.InputEvent").getMethod("setDisplayId", int.class);
+        } catch (Throwable ignored) {
+        }
+        Object target = null;
+        try {
+            target = shellContext().getSystemService("input");
+        } catch (Throwable ignored) {
+        }
+        if (target == null) {
+            Class<?> g = Class.forName("android.hardware.input.InputManagerGlobal");
+            target = g.getMethod("getInstance").invoke(null);
+        }
+        inputManager = target;
+        Class<?> evClass = Class.forName("android.view.InputEvent");
+        for (java.lang.reflect.Method m : target.getClass().getMethods()) {
+            if (!m.getName().equals("injectInputEvent")) continue;
+            Class<?>[] p = m.getParameterTypes();
+            if (p.length == 2 && p[0] == evClass && p[1] == int.class) {
+                injectMethod = m;
+                injectThreeArgs = false;
+                return;
+            }
+        }
+        for (java.lang.reflect.Method m : target.getClass().getMethods()) {
+            if (!m.getName().equals("injectInputEvent")) continue;
+            Class<?>[] p = m.getParameterTypes();
+            if (p.length == 3 && p[0] == evClass && p[1] == int.class && p[2] == int.class) {
+                injectMethod = m;
+                injectThreeArgs = true;
+                return;
+            }
+        }
+        throw new IllegalStateException("sin injectInputEvent");
+    }
+
+    /**
+     * Libera el filtro de API oculta de este proceso (la "meta reflexion" que tambien usa
+     * Shizuku): el puente habla con API interna por reflexion y asi ninguna version se pone
+     * quisquillosa con el paquete desde el que se carga.
+     */
+    private static void exemptHiddenApis() {
+        try {
+            java.lang.reflect.Method forName = Class.class.getDeclaredMethod("forName", String.class);
+            java.lang.reflect.Method getDeclared = Class.class
+                    .getDeclaredMethod("getDeclaredMethod", String.class, Class[].class);
+            Class<?> vmRuntime = (Class<?>) forName.invoke(null, "dalvik.system.VMRuntime");
+            java.lang.reflect.Method getRuntime = (java.lang.reflect.Method)
+                    getDeclared.invoke(vmRuntime, "getRuntime", new Class<?>[0]);
+            java.lang.reflect.Method setExemptions = (java.lang.reflect.Method) getDeclared
+                    .invoke(vmRuntime, "setHiddenApiExemptions", new Class<?>[]{String[].class});
+            setExemptions.invoke(getRuntime.invoke(null), new Object[]{new String[]{"L"}});
+        } catch (Throwable ignored) {
+        }
+    }
+
+    // ------------------------------------------------------------------ entrada
+
+    /**
+     * Asocia un dispositivo de entrada (por puerto o por descriptor) a una pantalla, de modo
+     * que su puntero nativo aparezca en ella. Con [display] vacio se quita la asociacion y el
+     * puntero vuelve a la pantalla de la tablet. Devuelve null si fue bien, o el error.
+     */
+    private static String associate(boolean byPort, String device, String display) {
+        try {
+            Class<?> sm = Class.forName("android.os.ServiceManager");
+            IBinder b = (IBinder) sm.getMethod("getService", String.class).invoke(null, "input");
+            Object im = Class.forName("android.hardware.input.IInputManager$Stub")
+                    .getMethod("asInterface", IBinder.class).invoke(null, b);
+            boolean remove = display == null || display.isEmpty();
+            String name = (remove ? "remove" : "add") + "UniqueIdAssociationBy" + (byPort ? "Port" : "Descriptor");
+            if (remove) {
+                im.getClass().getMethod(name, String.class).invoke(im, device);
+            } else {
+                im.getClass().getMethod(name, String.class, String.class).invoke(im, device, display);
+            }
+            return null;
+        } catch (java.lang.reflect.InvocationTargetException e) {
+            return String.valueOf(e.getCause());
+        } catch (Throwable t) {
+            return String.valueOf(t);
+        }
+    }
+
+    private static java.lang.Process pad;
+    private static java.io.OutputStream padIn;
+
+    /**
+     * Crea un raton virtual con la herramienta uinput del sistema. Para Android es un raton
+     * real: dibuja su propio cursor y admite clic, clic derecho y rueda.
+     */
+    private static synchronized String padStart() {
+        if (pad != null && pad.isAlive()) return null;
+        try {
+            pad = new ProcessBuilder("uinput", "-").redirectErrorStream(true).start();
+            CHILDREN.add(pad);
+            padIn = pad.getOutputStream();
+            final InputStream out = pad.getInputStream();
+            Thread drain = new Thread(() -> {
+                try {
+                    byte[] buf = new byte[1024];
+                    while (out.read(buf) > 0) { /* se descarta */ }
+                } catch (Exception ignored) {
+                }
+            });
+            drain.setDaemon(true);
+            drain.start();
+            // 100/101/102 = UI_SET_EVBIT/KEYBIT/RELBIT. EV_KEY, EV_REL; botones izq/der/medio; X, Y, rueda, rueda horizontal.
+            String register = "{\"id\":1,\"command\":\"register\",\"name\":\"SmartDeck Touchpad\","
+                    + "\"vid\":6353,\"pid\":20001,\"bus\":\"usb\",\"port\":\"" + PAD_PORT + "\","
+                    + "\"configuration\":[{\"type\":100,\"data\":[1,2]},"
+                    + "{\"type\":101,\"data\":[272,273,274]},"
+                    + "{\"type\":102,\"data\":[0,1,8,6]}]}\n";
+            padIn.write(register.getBytes("UTF-8"));
+            padIn.flush();
+            return null;
+        } catch (Throwable t) {
+            pad = null;
+            padIn = null;
+            return String.valueOf(t);
+        }
+    }
+
+    /** Eventos crudos de Linux en ternas (tipo, codigo, valor). */
+    private static synchronized void padEvents(int[] events) {
+        if (padIn == null || events == null || events.length == 0) return;
+        StringBuilder sb = new StringBuilder("{\"id\":1,\"command\":\"inject\",\"events\":[");
+        for (int i = 0; i < events.length; i++) {
+            if (i > 0) sb.append(',');
+            sb.append(events[i]);
+        }
+        sb.append("]}\n");
+        try {
+            padIn.write(sb.toString().getBytes("UTF-8"));
+            padIn.flush();
+        } catch (Exception e) {
+            padStop();
+        }
+    }
+
+    private static synchronized void padStop() {
+        try {
+            if (padIn != null) padIn.close();
+        } catch (Exception ignored) {
+        }
+        if (pad != null) pad.destroy();
+        pad = null;
+        padIn = null;
+    }
+
+    /**
+     * Detecta deslizamientos rapidos, para abrir la Lupa desde el Home sin depender del launcher:
+     * de un dedo en la pantalla tactil y de dos dedos en un panel tactil (el del teclado u otro).
+     * Solo se sigue la trayectoria del gesto en curso y a la app le llega su principio, su final,
+     * su duracion, cuantos dedos y de que clase de dispositivo; no se guarda nada.
+     *
+     * Los paneles tactiles van y vienen (la funda teclado se quita y se pone), asi que se vuelve
+     * a mirar cada poco que dispositivos hay y se abre un lector por cada uno nuevo.
+     */
+    private static void touches() {
+        final java.util.Set<String> watching = java.util.Collections.synchronizedSet(new java.util.HashSet<String>());
+        while (true) {
+            try {
+                String curPath = null, curName = "";
+                long cx = 0, cy = 0;
+                boolean direct = false, pointer = false;
+                java.lang.Process probe = new ProcessBuilder("getevent", "-pl").redirectErrorStream(true).start();
+                BufferedReader pr = new BufferedReader(new InputStreamReader(probe.getInputStream()));
+                String line;
+                while (true) {
+                    line = pr.readLine();
+                    boolean boundary = line == null || line.startsWith("add device");
+                    if (boundary && curPath != null && (direct || pointer) && cx > 0 && cy > 0
+                            && !curName.contains("Pen") && !curName.contains("SmartDeck") && watching.add(curPath)) {
+                        final String path = curPath;
+                        final long maxX = cx, maxY = cy;
+                        final boolean pad = !direct;
+                        Thread t = new Thread(() -> {
+                            try {
+                                watch(path, maxX, maxY, pad);
+                            } catch (Throwable e) {
+                                System.out.println("smartdeck bridge (toques " + path + "): " + e);
+                            } finally {
+                                watching.remove(path);
+                            }
+                        }, "toques-" + path);
+                        t.setDaemon(true);
+                        t.start();
+                    }
+                    if (line == null) break;
+                    if (boundary) {
+                        curPath = line.substring(line.indexOf('/')).trim();
+                        curName = "";
+                        cx = 0;
+                        cy = 0;
+                        direct = false;
+                        pointer = false;
+                    } else if (line.contains("name:")) {
+                        curName = line;
+                    } else if (line.contains("ABS_MT_POSITION_X")) {
+                        cx = field(line, "max ");
+                    } else if (line.contains("ABS_MT_POSITION_Y")) {
+                        cy = field(line, "max ");
+                    } else if (line.contains("INPUT_PROP_DIRECT")) {
+                        direct = true;
+                    } else if (line.contains("INPUT_PROP_POINTER")) {
+                        pointer = true;
+                    }
+                }
+                probe.destroy();
+            } catch (Throwable t) {
+                System.out.println("smartdeck bridge (toques): " + t);
+            }
+            try {
+                Thread.sleep(15000);
+            } catch (InterruptedException e) {
+                return;
+            }
+        }
+    }
+
+    /**
+     * Sigue los contactos de un dispositivo multitactil y avisa a la app de cada deslizamiento
+     * rapido: de un dedo si es la pantalla, de dos si es un panel tactil ([pad]). Termina
+     * cuando el dispositivo desaparece.
+     */
+    private static void watch(String path, long maxX, long maxY, boolean pad) throws Exception {
+        java.lang.Process p = new ProcessBuilder("getevent", "-l", path).redirectErrorStream(true).start();
+        CHILDREN.add(p);
+        try {
+            BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream()));
+            boolean[] active = new boolean[32];
+            int slot = 0, count = 0, most = 0, primary = 0;
+            long x = 0, y = 0, x0 = 0, y0 = 0, t0 = 0;
+            boolean haveX = false, haveY = false;
+            String line;
+            while ((line = r.readLine()) != null) {
+                int at = line.indexOf("ABS_MT_");
+                if (at < 0) continue;
+                String[] t = line.substring(at).trim().split("\\s+");
+                if (t.length < 2) continue;
+                long value = Long.parseLong(t[1], 16);
+                switch (t[0]) {
+                    case "ABS_MT_SLOT":
+                        slot = (int) Math.min(value, 31);
+                        break;
+                    case "ABS_MT_TRACKING_ID":
+                        if (value == 0xffffffffL) {
+                            if (active[slot]) {
+                                active[slot] = false;
+                                count--;
+                            }
+                            if (count <= 0) {
+                                count = 0;
+                                long dt = System.currentTimeMillis() - t0;
+                                IBinder app = appBinder;
+                                boolean fingers = pad ? most == 2 : most == 1;
+                                if (fingers && haveX && haveY && dt < 700 && app != null) {
+                                    double dx = Math.abs(x - x0) / (double) maxX;
+                                    double dy = Math.abs(y - y0) / (double) maxY;
+                                    if (dx > 0.05 || dy > 0.05) {
+                                        Parcel data = Parcel.obtain();
+                                        try {
+                                            data.writeIntArray(new int[]{
+                                                    (int) (x0 * 10000 / maxX), (int) (y0 * 10000 / maxY),
+                                                    (int) (x * 10000 / maxX), (int) (y * 10000 / maxY), (int) dt,
+                                                    most, pad ? 1 : 0});
+                                            app.transact(TX_SWIPE, data, null, IBinder.FLAG_ONEWAY);
+                                        } catch (Exception ignored) {
+                                        } finally {
+                                            data.recycle();
+                                        }
+                                    }
+                                }
+                            }
+                        } else if (!active[slot]) {
+                            active[slot] = true;
+                            count++;
+                            if (count == 1) {
+                                primary = slot;
+                                most = 1;
+                                haveX = false;
+                                haveY = false;
+                                t0 = System.currentTimeMillis();
+                            } else {
+                                most = Math.max(most, count);
+                            }
+                        }
+                        break;
+                    case "ABS_MT_POSITION_X":
+                        if (slot == primary) {
+                            x = value;
+                            if (!haveX) {
+                                x0 = value;
+                                haveX = true;
+                            }
+                        }
+                        break;
+                    case "ABS_MT_POSITION_Y":
+                        if (slot == primary) {
+                            y = value;
+                            if (!haveY) {
+                                y0 = value;
+                                haveY = true;
+                            }
+                        }
+                        break;
+                    default:
+                        break;
+                }
+            }
+        } finally {
+            CHILDREN.remove(p);
+            p.destroy();
+        }
+    }
+
+    /** Numero que sigue a [key] en una linea de "getevent -pl" (por ejemplo "max 213599,"). */
+    private static long field(String line, String key) {
+        int i = line.indexOf(key);
+        if (i < 0) return 0;
+        int j = i + key.length();
+        int k = j;
+        while (k < line.length() && Character.isDigit(line.charAt(k))) k++;
+        try {
+            return Long.parseLong(line.substring(j, k));
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    private static int exec(String cmd, int timeoutMs, String[] out) {
+        try {
+            java.lang.Process p = new ProcessBuilder("sh", "-c", cmd).redirectErrorStream(true).start();
+            p.getOutputStream().close();
+            ByteArrayOutputStream buf = new ByteArrayOutputStream();
+            Thread reader = new Thread(() -> {
+                try (InputStream in = p.getInputStream()) {
+                    byte[] b = new byte[8192];
+                    int n;
+                    // Tope de 512 KB: el resultado viaja por binder.
+                    while ((n = in.read(b)) > 0) {
+                        if (buf.size() < 512 * 1024) buf.write(b, 0, n);
+                    }
+                } catch (Exception ignored) {
+                }
+            });
+            reader.start();
+            boolean done = p.waitFor(timeoutMs, TimeUnit.MILLISECONDS);
+            if (!done) p.destroyForcibly();
+            reader.join(500);
+            synchronized (buf) {
+                out[0] = buf.toString("UTF-8");
+            }
+            return done ? p.exitValue() : -1;
+        } catch (Exception e) {
+            out[0] = String.valueOf(e);
+            return -2;
+        }
+    }
+}
