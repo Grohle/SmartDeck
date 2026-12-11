@@ -1,0 +1,2 @@
+# Los guiones se ejecutan en la tablet (sh de Android): siempre con finales de linea LF.
+*.sh text eol=lf

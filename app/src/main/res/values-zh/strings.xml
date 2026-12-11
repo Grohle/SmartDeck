@@ -229,4 +229,86 @@
     <!-- 通知 -->
     <string name="notif_external_title">外接屏幕已连接</string>
     <string name="notif_external_text">点按即可把平板用作触摸板和键盘</string>
+
+    <!-- Menus Deck / Lupa / Ajustes, actualizador y modo root -->
+    <string name="tab_deck">Deck</string>
+    <string name="tab_settings">设置</string>
+    <string name="nav_tiling">窗口平铺</string>
+    <string name="nav_tiling_sum">将打开的窗口排成列或网格</string>
+    <string name="nav_spaces_sum">一起打开并各就各位的应用组</string>
+    <string name="nav_tuning">微调</string>
+    <string name="nav_tuning_sum">程序坞留白和打开空间时清理内存</string>
+    <string name="nav_external_opts">外接显示器选项</string>
+    <string name="nav_external_opts_sum">显示器位置和模拟显示器</string>
+    <string name="nav_look_sum">壁纸、颜色、任务栏和大小</string>
+    <string name="vdesk">虚拟桌面</string>
+    <string name="vdesk_sum">在平板内运行完整桌面，无需显示器</string>
+    <string name="st_pad_pointer">触控板和指针</string>
+    <string name="st_system">系统</string>
+    <string name="nav_ram">内存</string>
+    <string name="nav_ram_sum">已用 %1$s / %2$s</string>
+    <string name="st_state">状态</string>
+    <string name="upd_banner">有新版本：%1$s</string>
+    <string name="upd_banner_sum">点按在设置中查看</string>
+    <string name="upd_check">检查更新</string>
+    <string name="upd_check_sum">在 GitHub 查找最新发布版本</string>
+    <string name="upd_latest">最新发布</string>
+    <string name="upd_state_idle">尚未检查</string>
+    <string name="upd_state_checking">正在检查…</string>
+    <string name="upd_state_uptodate">已是最新</string>
+    <string name="upd_state_available">可更新：%1$s</string>
+    <string name="upd_state_downloading">正在下载 %1$s… %2$d %%</string>
+    <string name="upd_state_downloading_nosize">正在下载 %1$s…</string>
+    <string name="upd_state_ready">%1$s 已下载，可以安装</string>
+    <string name="upd_state_installing">正在安装 %1$s：请在屏幕上确认</string>
+    <string name="upd_state_permission">缺少安装应用的权限</string>
+    <string name="upd_do">更新到 %1$s</string>
+    <string name="upd_do_sum">下载 APK 并覆盖安装，不丢失数据</string>
+    <string name="upd_install">安装 %1$s</string>
+    <string name="upd_install_sum">已下载，无需重新下载</string>
+    <string name="upd_perm">安装未知应用</string>
+    <string name="upd_perm_ok">已允许</string>
+    <string name="upd_perm_missing">缺失：点按以允许（Android 更新需要此权限）</string>
+    <string name="upd_cancelled">安装已取消；APK 已保留以便重试</string>
+    <string name="root_mode">使用 root</string>
+    <string name="root_mode_sum">桥接通过 su 启动：无需调试、Wi‑Fi 或电脑，更换 USB 设备也不会中断</string>
+    <string name="root_missing">未在此平板上检测到 root (su)</string>
+    <string name="root_denied">root 被拒绝或不可用</string>
+    <string name="root_checking">正在请求 root…</string>
+    <string name="retry">重试</string>
+
+    <!-- Panel de debloat -->
+    <string name="tab_debloat">精简</string>
+    <string name="debloat_intro">已移除或停用的系统应用和服务。没有删除任何内容：APK 仍在系统中，可在此原样恢复。开启 = 启用，与出厂时相同。</string>
+    <string name="st_debloat_apps">已移除和已停用</string>
+    <string name="debloat_restore_all">全部恢复</string>
+    <string name="debloat_restore_all_sum">重新安装或启用缺少的 %1$d 项</string>
+    <string name="debloat_state_removed">已为当前用户移除</string>
+    <string name="debloat_state_disabled">已停用</string>
+    <string name="debloat_state_active">已启用</string>
+    <string name="debloat_working">正在应用…</string>
+    <string name="debloat_needs_bridge">需要桥接才能查看和更改系统软件包</string>
+    <string name="debloat_loading">正在读取系统软件包…</string>
+    <string name="debloat_empty">没有缺少或停用的系统软件包</string>
+    <string name="st_debloat_settings">遥测设置</string>
+    <string name="tel_upload_apk">将 APK 发送给小米进行扫描</string>
+    <string name="tel_ads">个性化广告</string>
+    <string name="tel_multiwindow">多窗口建议</string>
+    <string name="tel_sum">开启 = 出厂设置</string>
+    <string name="db_qcc">高通遥测 (QCC)</string>
+    <string name="db_mainline_telemetry">Google 遥测模块</string>
+    <string name="db_adservices">Google 广告服务</string>
+    <string name="db_odp">设备端广告个性化</string>
+    <string name="db_federated">联合计算（广告和个性化）</string>
+    <string name="db_barrage">游戏悬浮通知</string>
+    <string name="db_soter">腾讯生物识别（微信支付）</string>
+    <string name="db_ifaa">IFAA 生物识别（支付宝）</string>
+    <string name="db_kryten">运营商配置</string>
+    <string name="db_o2">O2 运营商服务</string>
+    <string name="db_vsim">小米虚拟 SIM</string>
+    <string name="db_partnerbookmarks">合作伙伴书签</string>
+    <string name="db_bookmarkprovider">旧版书签提供程序</string>
+    <string name="db_ltebc">高通 LTE 广播</string>
+    <string name="db_crossdevice">连接至 Windows（跨设备服务）</string>
+    <string name="debloat_not_ours">不在精简列表中：可能出厂即如此</string>
 </resources>

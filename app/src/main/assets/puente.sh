@@ -30,9 +30,24 @@ for p in $(ps -A -o PID,PPID,NAME | awk '$2 == 1 && ($3 == "getevent" || $3 == "
   kill $p 2>/dev/null
 done
 
-CLASSPATH=/data/local/tmp/smartdeck-bridge.apk setsid app_process /system/bin \
-  --nice-name=smartdeck_bridge com.smartdeck.app.bridge.Daemon $APPUID \
-  > /data/local/tmp/smartdeck-bridge.log 2>&1 < /dev/null &
+if [ "$(id -u)" = "0" ]; then
+  # Modo root (lo lanza la app con su). Los archivos quedan a nombre del shell, para que la via
+  # adb pueda sustituirlos despues, y el puente corre con uid shell (2000): es la identidad con
+  # la que habla con el sistema. Si este su no sabe cambiar de usuario, corre como root.
+  : > /data/local/tmp/smartdeck-bridge.log
+  chown 2000:2000 /data/local/tmp/smartdeck-bridge.apk /data/local/tmp/smartdeck-bridge.log 2>/dev/null
+  chcon u:object_r:shell_data_file:s0 /data/local/tmp/smartdeck-bridge.apk /data/local/tmp/smartdeck-bridge.log 2>/dev/null
+  RUN="CLASSPATH=/data/local/tmp/smartdeck-bridge.apk exec app_process /system/bin --nice-name=smartdeck_bridge com.smartdeck.app.bridge.Daemon $APPUID"
+  if [ "$(su 2000 -c 'id -u' 2>/dev/null)" = "2000" ]; then
+    setsid su 2000 -c "$RUN" > /data/local/tmp/smartdeck-bridge.log 2>&1 < /dev/null &
+  else
+    setsid sh -c "$RUN" > /data/local/tmp/smartdeck-bridge.log 2>&1 < /dev/null &
+  fi
+else
+  CLASSPATH=/data/local/tmp/smartdeck-bridge.apk setsid app_process /system/bin \
+    --nice-name=smartdeck_bridge com.smartdeck.app.bridge.Daemon $APPUID \
+    > /data/local/tmp/smartdeck-bridge.log 2>&1 < /dev/null &
+fi
 sleep 2
 if pidof smartdeck_bridge > /dev/null; then
   echo "Puente en marcha (pid $(pidof smartdeck_bridge))"

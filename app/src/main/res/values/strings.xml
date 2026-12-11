@@ -230,4 +230,86 @@
     <!-- Avisos -->
     <string name="notif_external_title">Pantalla externa conectada</string>
     <string name="notif_external_text">Toca para usar la tablet como panel táctil y teclado</string>
+
+    <!-- Menus Deck / Lupa / Ajustes, actualizador y modo root -->
+    <string name="tab_deck">Deck</string>
+    <string name="tab_settings">Ajustes</string>
+    <string name="nav_tiling">Mosaico de ventanas</string>
+    <string name="nav_tiling_sum">Ordena las ventanas abiertas en columnas o cuadrícula</string>
+    <string name="nav_spaces_sum">Grupos de apps que se abren juntas en su sitio</string>
+    <string name="nav_tuning">Ajuste fino</string>
+    <string name="nav_tuning_sum">Hueco del dock y limpieza de RAM al abrir un espacio</string>
+    <string name="nav_external_opts">Opciones de la pantalla externa</string>
+    <string name="nav_external_opts_sum">Posición del monitor y pantalla simulada</string>
+    <string name="nav_look_sum">Fondo, color, barra de tareas y tamaño</string>
+    <string name="vdesk">Escritorio virtual</string>
+    <string name="vdesk_sum">Un escritorio completo dentro de la tablet, sin monitor</string>
+    <string name="st_pad_pointer">Panel táctil y puntero</string>
+    <string name="st_system">Sistema</string>
+    <string name="nav_ram">Memoria RAM</string>
+    <string name="nav_ram_sum">Usada %1$s de %2$s</string>
+    <string name="st_state">Estado</string>
+    <string name="upd_banner">Hay una versión nueva: %1$s</string>
+    <string name="upd_banner_sum">Toca para verla en Ajustes</string>
+    <string name="upd_check">Comprobar actualizaciones</string>
+    <string name="upd_check_sum">Busca la última versión publicada en GitHub</string>
+    <string name="upd_latest">Última publicada</string>
+    <string name="upd_state_idle">Sin comprobar</string>
+    <string name="upd_state_checking">Buscando…</string>
+    <string name="upd_state_uptodate">Estás al día</string>
+    <string name="upd_state_available">Disponible: %1$s</string>
+    <string name="upd_state_downloading">Descargando %1$s… %2$d %%</string>
+    <string name="upd_state_downloading_nosize">Descargando %1$s…</string>
+    <string name="upd_state_ready">%1$s descargada, lista para instalar</string>
+    <string name="upd_state_installing">Instalando %1$s: confirma en pantalla</string>
+    <string name="upd_state_permission">Falta el permiso para instalar apps</string>
+    <string name="upd_do">Actualizar a %1$s</string>
+    <string name="upd_do_sum">Descarga la APK y la instala encima, sin perder datos</string>
+    <string name="upd_install">Instalar %1$s</string>
+    <string name="upd_install_sum">Ya está descargada: no se vuelve a bajar</string>
+    <string name="upd_perm">Instalar apps desconocidas</string>
+    <string name="upd_perm_ok">Permitido</string>
+    <string name="upd_perm_missing">Falta: toca para permitirlo (Android lo exige para actualizar)</string>
+    <string name="upd_cancelled">Instalación cancelada; la APK se guarda para reintentar</string>
+    <string name="root_mode">Usar root</string>
+    <string name="root_mode_sum">El puente arranca con su: sin depuración, sin Wi‑Fi y sin PC, y no se cae al cambiar lo enchufado al USB</string>
+    <string name="root_missing">No se ha detectado root (su) en esta tablet</string>
+    <string name="root_denied">Root denegado o no disponible</string>
+    <string name="root_checking">Pidiendo root…</string>
+    <string name="retry">Reintentar</string>
+
+    <!-- Panel de debloat -->
+    <string name="tab_debloat">Debloat</string>
+    <string name="debloat_intro">Aplicaciones y servicios de sistema quitados o desactivados. Nada se ha borrado: el APK sigue en el sistema y aquí se puede devolver tal cual. Encendido = activo, como venía de fábrica.</string>
+    <string name="st_debloat_apps">Quitados y desactivados</string>
+    <string name="debloat_restore_all">Restaurar todo</string>
+    <string name="debloat_restore_all_sum">Reinstala o reactiva los %1$d que faltan</string>
+    <string name="debloat_state_removed">Quitada para tu usuario</string>
+    <string name="debloat_state_disabled">Desactivada</string>
+    <string name="debloat_state_active">Activa</string>
+    <string name="debloat_working">Aplicando…</string>
+    <string name="debloat_needs_bridge">Hace falta el puente para ver y cambiar los paquetes del sistema</string>
+    <string name="debloat_loading">Leyendo los paquetes del sistema…</string>
+    <string name="debloat_empty">No falta ni hay desactivado ningún paquete del sistema</string>
+    <string name="st_debloat_settings">Ajustes de telemetría</string>
+    <string name="tel_upload_apk">Enviar APKs a Xiaomi para analizarlas</string>
+    <string name="tel_ads">Anuncios personalizados</string>
+    <string name="tel_multiwindow">Sugerencias de multiventana</string>
+    <string name="tel_sum">Encendido = como venía de fábrica</string>
+    <string name="db_qcc">Telemetría de Qualcomm (QCC)</string>
+    <string name="db_mainline_telemetry">Módulo de telemetría de Google</string>
+    <string name="db_adservices">Servicios de anuncios de Google</string>
+    <string name="db_odp">Personalización de anuncios en el dispositivo</string>
+    <string name="db_federated">Cómputo federado (anuncios y personalización)</string>
+    <string name="db_barrage">Notificaciones flotantes en juegos</string>
+    <string name="db_soter">Biometría de Tencent (WeChat Pay)</string>
+    <string name="db_ifaa">Biometría IFAA (Alipay)</string>
+    <string name="db_kryten">Aprovisionamiento de operadora</string>
+    <string name="db_o2">Servicio de operadora O2</string>
+    <string name="db_vsim">SIM virtual de Xiaomi</string>
+    <string name="db_partnerbookmarks">Marcadores de socios</string>
+    <string name="db_bookmarkprovider">Proveedor de marcadores antiguo</string>
+    <string name="db_ltebc">Difusión LTE de Qualcomm</string>
+    <string name="db_crossdevice">Enlace a Windows (servicio entre dispositivos)</string>
+    <string name="debloat_not_ours">Fuera de la lista de debloat: puede venir así de fábrica</string>
 </resources>
