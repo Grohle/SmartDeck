@@ -12,8 +12,8 @@ android {
         applicationId = "com.smartdeck.app"
         minSdk = 33
         targetSdk = 36
-        versionCode = 6
-        versionName = "0.2.1"
+        versionCode = 7
+        versionName = "0.2.2"
     }
 
     buildTypes {
