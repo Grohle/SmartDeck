@@ -45,7 +45,12 @@ is only needed to install the APK the first time.
   `Alt+Space`. It searches apps, system settings, files by name,
   calculations (`12.5*4+3`), SmartDeck actions and the web, with
   most-used-first suggestions; arrows and Enter work with a physical
-  keyboard.
+  keyboard. The swipe feels native: the bridge watches it through a system
+  gesture monitor and, once it is the Lupa's, takes the touch away from the
+  launcher (`pilferPointers`), so an icon under the finger never opens.
+- **Four tabs** — *Deck* (everything about the desktop, as an icon menu with
+  sub-pages), *Lupa*, *Debloat* and *Ajustes* (status, updates, bridge, root,
+  hotkeys).
 - **Deck** — HyperOS desktop mode on demand (quick-settings tile), saved
   **spaces** (a set of apps relaunched in one tap, optionally after a RAM
   clean), **window tiling** (halves, thirds, 2×2, "one big + two stacked",
@@ -73,10 +78,21 @@ is only needed to install the APK the first time.
   (`127.0.0.1`), without a PC. It re-establishes itself after reboot, after
   the debug service restarts, and after every app update, re-applying its own
   permissions (`appops`, `WRITE_SECURE_SETTINGS`) each time.
+- **Root mode (optional)** — with `su` (Magisk, KernelSU, APatch) the bridge is
+  started as root instead of through the debug service: no debugging, Wi‑Fi or
+  PC needed, and it survives debug-service restarts. Off by default; without
+  `su` the switch stays disabled.
+- **Debloat panel** — lists every system package removed for the user or
+  disabled (the `debloat.sh` list and anything else), each with a switch to
+  reinstall (`install-existing`) / re-enable it or remove it again, plus the
+  telemetry settings. Nothing is ever deleted from `/system`.
 - **In-app updater** — `Ajustes › Actualización` checks the releases of this
-  repo, downloads the APK and hands it to the system installer. Same signing
-  key, so it installs on top without losing data, and the bridge picks up the
-  new code when it restarts.
+  repo every time you open the app, downloads the APK with a progress bar
+  (asking first for the *install unknown apps* permission) and hands it to the
+  system installer. The downloaded APK is kept until the new version is
+  confirmed installed, so a cancelled install can be retried without
+  downloading again. Same signing key, so it installs on top without losing
+  data, and the bridge picks up the new code when it restarts.
 - **Four languages** — Spanish (default), English, French and Chinese,
   following the tablet's language automatically.
 
@@ -126,7 +142,9 @@ removed **for user 0 only** — the APKs stay in `/system`, so
 `debloat/restore.sh` brings every one of them back. It also turns off the
 telemetry/advertising settings it finds. Run it from a PC with `adb` in `PATH`
 (`ADB=` to point elsewhere), and review the list before running it on any other
-model. Everything it does lands in `debloat.log`.
+model. Everything it does lands in `debloat.log`. Inside the app, the
+**Debloat** tab shows the same packages and brings any of them back with a
+switch.
 
 ## Tested on
 
