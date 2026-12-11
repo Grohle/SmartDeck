@@ -130,8 +130,8 @@ fun DeckScreen(onOpenSettings: () -> Unit = {}) {
                         onSelectedIndexChange = { Dex.monitorSide = sides[it]; tick++ },
                     )
                     SuperSwitch(
-                        checked = remember(tick) { com.smartdeck.app.ui.ComposeOverlay.hostedEnabled },
-                        onCheckedChange = { com.smartdeck.app.ui.ComposeOverlay.hostedEnabled = it; tick++ },
+                        checked = remember(tick) { com.smartdeck.app.ui.ComposeOverlay.fixedEnabled },
+                        onCheckedChange = { com.smartdeck.app.ui.ComposeOverlay.fixedEnabled = it; tick++ },
                         title = stringResource(R.string.hosted_overlays),
                         summary = stringResource(R.string.hosted_overlays_sum),
                     )

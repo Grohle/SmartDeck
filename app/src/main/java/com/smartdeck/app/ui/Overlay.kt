@@ -5,7 +5,6 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.view.KeyEvent
-import android.view.SurfaceControlViewHost
 import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
@@ -30,12 +29,12 @@ import com.smartdeck.app.bridge.Bridge
  * Usar siempre desde el hilo principal.
  *
  * Las capas [persistent] (barra de tareas, barras de titulo, tirador) no deben desaparecer
- * nunca. Android oculta todas las capas flotantes de las apps mientras otra app lo pide
- * (Ajustes, el instalador de apps, los permisos, un dialogo de huella...), asi que esas las pone
- * el puente: una ventana suya, que Android no oculta porque el shell tiene INTERNAL_SYSTEM_WINDOW,
- * con el dibujo de la app incrustado (SurfaceControlViewHost). Toques y raton siguen llegando a
- * la app. Sin puente, son capas normales, y cambian de un modo a otro solas cuando el puente se
- * va o vuelve.
+ * nunca. Android oculta todas las capas flotantes de las apps mientras otra lo pide (Ajustes >
+ * Sobre la tablet, el instalador, los permisos, un dialogo de huella...), pero solo las de tipo
+ * "alerta del sistema". Con el puente en marcha, estas se dan de alta como ventana de dialogo del
+ * sistema: la llamada de alta la hace el puente con su identidad (ver Daemon.sessionAdd) y todo
+ * lo demas sigue siendo una ventana normal de la app. Sin puente, son capas normales, y pasan a
+ * fijas solas en cuanto llega.
  */
 class ComposeOverlay(private val context: Context) : LifecycleOwner, SavedStateRegistryOwner, ViewModelStoreOwner {
     private val registry = LifecycleRegistry(this)
@@ -54,10 +53,8 @@ class ComposeOverlay(private val context: Context) : LifecycleOwner, SavedStateR
     private var content: (@Composable () -> Unit)? = null
     private var persistent = false
 
-    /** Modo alojado: la superficie que dibuja la app y la clave de su ventana en el puente. */
-    private var host: SurfaceControlViewHost? = null
-    private val key = nextKey++
-    private var hostedSize = 0 to 0
+    /** La ventana actual es fija (de dialogo del sistema, dada de alta por el puente). */
+    private var fixed = false
 
     /**
      * [context] debe ser el de la pantalla donde se quiere la ventana.
@@ -78,7 +75,7 @@ class ComposeOverlay(private val context: Context) : LifecycleOwner, SavedStateR
         this.persistent = persistent
         saved.performRestore(null)
         registry.currentState = Lifecycle.State.CREATED
-        if (!(persistent && hostedEnabled && attachHosted())) attachLocal()
+        if (!(persistent && fixedEnabled && attachFixed())) attachLocal()
         registry.currentState = Lifecycle.State.RESUMED
         if (persistent) live.add(this)
     }
@@ -106,58 +103,40 @@ class ComposeOverlay(private val context: Context) : LifecycleOwner, SavedStateR
         manager.addView(frame, p)
         root = frame
         wm = manager
+        fixed = false
     }
 
-    /** Pone la capa a traves del puente. Devuelve false si no se pudo (se usa entonces una normal). */
-    private fun attachHosted(): Boolean {
+    /** Las mismas medidas, como ventana de dialogo del sistema (la que no se oculta). */
+    private fun fixedParams(p: WindowManager.LayoutParams) = WindowManager.LayoutParams().apply {
+        copyFrom(p)
+        type = WindowManager.LayoutParams.TYPE_SYSTEM_DIALOG
+    }
+
+    /** Da de alta la ventana como fija a traves del puente. Devuelve false si no se pudo. */
+    private fun attachFixed(): Boolean {
         val p = params ?: return false
-        if (!Bridge.isAlive) return false
         val display = context.display ?: return false
-        var h: SurfaceControlViewHost? = null
+        val codes = sessionCodes() ?: return false
+        // Un contexto de ventana solo admite su propio tipo de ventana: el alta va por uno de pantalla.
+        val manager = context.applicationContext.createDisplayContext(display).getSystemService(WindowManager::class.java)
+        val frame = buildFrame()
         return try {
-            @Suppress("DEPRECATION")
-            h = SurfaceControlViewHost(context, display, null as android.os.IBinder?)
-            val frame = buildFrame()
-            val size = sizeOf(p)
-            h.setView(frame, size.first, size.second)
-            val pkg = h.surfacePackage ?: error("sin superficie")
-            val r = Bridge.overlayAdd(key, display.displayId, p, pkg)
-            if (r != "ok") error(r ?: "sin puente")
-            host = h
-            hostedSize = size
+            withForwardedSession(codes) { manager.addView(frame, fixedParams(p)) }
             root = frame
+            wm = manager
+            fixed = true
             true
         } catch (t: Throwable) {
-            Log.w("SmartDeck", "capa ${p.title}: el puente no la pudo alojar (${t.message}); va como capa normal")
-            h?.release()
+            Log.w("SmartDeck", "capa ${p.title}: no se pudo poner fija (${t.message}); va como capa normal")
             false
         }
-    }
-
-    /** Tamano real en pixeles: la superficie incrustada no entiende MATCH_PARENT. */
-    private fun sizeOf(p: WindowManager.LayoutParams): Pair<Int, Int> {
-        val real = android.graphics.Point()
-        @Suppress("DEPRECATION") context.display?.getRealSize(real)
-        val w = if (p.width < 0) real.x else p.width
-        val h = if (p.height < 0) real.y else p.height
-        return w.coerceAtLeast(1) to h.coerceAtLeast(1)
     }
 
     fun update(params: WindowManager.LayoutParams) {
         this.params = params
         val v = root ?: return
-        val h = host
-        if (h != null) {
-            val size = sizeOf(params)
-            if (size != hostedSize) {
-                hostedSize = size
-                h.relayout(size.first, size.second)
-            }
-            Bridge.overlayUpdate(key, params)
-            return
-        }
         try {
-            wm?.updateViewLayout(v, params)
+            wm?.updateViewLayout(v, if (fixed) fixedParams(params) else params)
         } catch (_: Exception) {
         }
     }
@@ -167,61 +146,94 @@ class ComposeOverlay(private val context: Context) : LifecycleOwner, SavedStateR
         val v = root ?: return
         root = null
         registry.currentState = Lifecycle.State.DESTROYED
-        removeWindow(v)
+        removeWindow(v, wm)
+        wm = null
         viewModelStore.clear()
     }
 
-    private fun removeWindow(v: View) {
-        val h = host
-        if (h != null) {
-            host = null
-            Bridge.overlayRemove(key)
-            h.release()
-            return
-        }
+    private fun removeWindow(v: View, manager: WindowManager?) {
         try {
-            wm?.removeViewImmediate(v)
+            manager?.removeViewImmediate(v)
         } catch (_: Exception) {
         }
-        wm = null
     }
 
-    /** Vuelve a poner la capa en el modo que toca ahora (con puente, alojada; sin el, normal). */
+    /**
+     * Vuelve a poner la capa en el modo que toca ahora (fija si hay puente y el ajuste esta
+     * activo). La nueva se pone antes de quitar la vieja, para que no haya ni un fotograma sin ella.
+     */
     private fun rehost() {
-        val v = root ?: return
-        val wantHosted = Bridge.isAlive && hostedEnabled
-        if (wantHosted == (host != null)) return
-        if (host != null) {
-            // El puente se fue y su ventana con el: lo incrustado ya no se ve. Se suelta sin avisarle.
-            host?.release()
-            host = null
+        val old = root ?: return
+        val oldWm = wm
+        val want = fixedEnabled && Bridge.isAlive
+        if (want == fixed) return
+        if (want) {
+            if (!attachFixed()) return
         } else {
-            removeWindow(v)
+            attachLocal()
         }
-        root = null
-        if (!(wantHosted && attachHosted())) attachLocal()
+        removeWindow(old, oldWm)
     }
 
     companion object {
         /**
-         * Ajuste "Barra y marcos siempre visibles" (por defecto, si): las capas persistentes las
-         * pone el puente. Apagado, todas son capas normales, como antes.
+         * Ajuste "Barra y marcos siempre visibles" (por defecto, si): las capas persistentes son
+         * fijas. Apagado, todas son capas normales, como antes.
          */
-        var hostedEnabled: Boolean
+        var fixedEnabled: Boolean
             get() = com.smartdeck.app.App.prefs.getBoolean("hostedOverlays", true)
             set(v) {
                 com.smartdeck.app.App.prefs.edit().putBoolean("hostedOverlays", v).apply()
                 main.post { live.toList().forEach { it.rehost() } }
             }
 
-        private var nextKey = 1
         private val live = LinkedHashSet<ComposeOverlay>()
         private val main = Handler(Looper.getMainLooper())
 
+        /** Codigos de alta de IWindowSession, preguntados al puente una vez por conexion. */
+        private var codes: IntArray? = null
+
+        private fun sessionCodes(): IntArray? {
+            if (!Bridge.isAlive) return null
+            codes?.let { return it }
+            return Bridge.sessionCodes().also { codes = it }
+        }
+
+        /**
+         * Ejecuta [block] (que da de alta una ventana) con la sesion de ventanas de la app
+         * cambiada por una que manda las llamadas de alta al puente y todas las demas a la
+         * sesion real. La ventana creada se queda con esa sesion: el resto de llamadas que haga
+         * a lo largo de su vida van directas, como en cualquier ventana.
+         */
+        private fun withForwardedSession(codes: IntArray, block: () -> Unit) {
+            val global = Class.forName("android.view.WindowManagerGlobal")
+            val real = global.getMethod("getWindowSession").invoke(null) as android.os.IInterface
+            val realBinder = real.asBinder()
+            val forwarder = object : android.os.Binder() {
+                override fun onTransact(code: Int, data: android.os.Parcel, reply: android.os.Parcel?, flags: Int): Boolean {
+                    if (code in codes && Bridge.sessionAdd(realBinder, code, data, reply)) return true
+                    return realBinder.transact(code, data, reply, flags)
+                }
+            }
+            val session = Class.forName("android.view.IWindowSession\$Stub")
+                .getMethod("asInterface", android.os.IBinder::class.java).invoke(null, forwarder)
+            val field = global.getDeclaredField("sWindowSession").apply { isAccessible = true }
+            synchronized(global) {
+                field.set(null, session)
+                try {
+                    block()
+                } finally {
+                    field.set(null, real)
+                }
+            }
+        }
+
         init {
             val all: () -> Unit = { main.postDelayed({ live.toList().forEach { it.rehost() } }, 300) }
-            Bridge.attachListeners.add(all)
-            Bridge.deathListeners.add(all)
+            Bridge.attachListeners.add {
+                codes = null
+                all()
+            }
         }
     }
 }

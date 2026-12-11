@@ -42,8 +42,12 @@ public final class Daemon {
     static final int TX_DISPLAY = 50;
     /** Hacia el puente: inyectar un evento de entrada (MotionEvent o KeyEvent) en una pantalla. */
     static final int TX_INPUT = 51;
-    /** Capas alojadas: "add CLAVE PANTALLA" (+ LayoutParams + SurfacePackage), "update CLAVE" (+ LayoutParams), "remove CLAVE". */
-    static final int TX_OVERLAY = 60;
+    /**
+     * Ventanas fijas (barra de tareas, barras de titulo): la app da de alta su ventana a traves
+     * del puente. Modo 0: devuelve los codigos de alta de IWindowSession. Modo 1: reenvia tal cual
+     * una llamada de alta a la sesion de la app (ver sessionAdd).
+     */
+    static final int TX_SESSION = 61;
     /** Puerto ficticio del panel tactil virtual; la asociacion a pantalla se hace por este nombre. */
     static final String PAD_PORT = "smartdeck/touchpad";
 
@@ -74,9 +78,9 @@ public final class Daemon {
                 reply.writeString(displayCmd(data.readString(), data));
                 return true;
             }
-            if (code == TX_OVERLAY) {
-                String r = overlayCmd(data.readString(), data);
-                if (reply != null) reply.writeString(r);
+            if (code == TX_SESSION) {
+                if (data.readInt() == 0) reply.writeString(sessionCodes());
+                else sessionAdd(data, reply);
                 return true;
             }
             if (code == TX_INPUT) {
@@ -156,8 +160,6 @@ public final class Daemon {
                         while (!dead[0]) gate.wait();
                     }
                     appBinder = null;
-                    // Lo que dibujaba la app ya no existe: fuera sus ventanas.
-                    overlayRemoveAll();
                 }
             } catch (Throwable t) {
                 System.out.println("smartdeck bridge: " + t);
@@ -357,7 +359,7 @@ public final class Daemon {
                 .addCategory(android.content.Intent.CATEGORY_LAUNCHER)
                 .setComponent(android.content.ComponentName.unflattenFromString(component))
                 .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
-        android.app.ActivityOptions o = android.app.ActivityOptions.makeBasic();
+        android.app.ActivityOptions o = quickOptions();
         o.setLaunchDisplayId(display);
         if (bounds != null) {
             android.app.ActivityOptions.class.getMethod("setLaunchWindowingMode", int.class).invoke(o, 6);
@@ -598,10 +600,16 @@ public final class Daemon {
                     WCT.getMethod("setHidden", TOKEN, boolean.class).invoke(wct, token, true);
                     break;
                 case "show":
+                    // Primero deja de estar oculta y luego se trae con la transicion rapida: con
+                    // un simple reorder, HyperOS a veces la deja invisible.
                     WCT.getMethod("setHidden", TOKEN, boolean.class).invoke(wct, token, false);
+                    apply(wct);
+                    if (quickFront(atm, id)) return "ok";
+                    wct = WCT.getConstructor().newInstance();
                     WCT.getMethod("reorder", TOKEN, boolean.class).invoke(wct, token, true);
                     break;
                 case "front":
+                    if (quickFront(atm, id)) return "ok";
                     WCT.getMethod("reorder", TOKEN, boolean.class).invoke(wct, token, true);
                     break;
                 case "mode":
@@ -1112,133 +1120,154 @@ public final class Daemon {
         padIn = null;
     }
 
-    // ------------------------------------------------------------------ capas alojadas
+    // ------------------------------------------------------------------ ventanas fijas
 
     /*
-     * Android oculta las capas flotantes de las apps mientras una app lo pide (Ajustes, el
-     * instalador, los permisos, un dialogo de huella...). No oculta las de quien tiene
-     * INTERNAL_SYSTEM_WINDOW, y el shell lo tiene. Asi que la barra de tareas y las barras de
-     * titulo del escritorio las pone el puente: una ventana suya con una SurfaceView en la que
-     * se incrusta lo que dibuja la app (SurfaceControlViewHost). Los toques van directos a la app.
+     * Android oculta las capas flotantes de las apps (TYPE_APPLICATION_OVERLAY) mientras esta a
+     * la vista una ventana que lo pide: Ajustes (Sobre la tablet, por ejemplo), el instalador,
+     * los permisos, los dialogos de huella. Solo oculta las de tipo "alerta del sistema"; las de
+     * otros tipos de sistema no. Una app normal no puede crear esas otras, pero el permiso lo
+     * mira WMS sobre quien hace la llamada de alta, no sobre la sesion: si el alta la hace el
+     * puente (shell, con INTERNAL_SYSTEM_WINDOW) en nombre de la ventana de la app, la ventana
+     * queda de un tipo que nadie oculta. Todo lo demas (dibujar, cambiar tamano, toques, quitarla)
+     * sigue yendo directo de la app a WMS. Aqui solo se reenvia esa llamada, byte a byte.
      */
 
-    private static volatile android.os.Handler overlayHandler;
-    private static final java.util.Map<Integer, View> OVERLAYS = new java.util.HashMap<>();
-    private static final java.util.Map<Integer, WindowManager> OVERLAY_WM = new java.util.HashMap<>();
-
-    private static synchronized android.os.Handler overlayHandler() throws InterruptedException {
-        if (overlayHandler != null) return overlayHandler;
-        final java.util.concurrent.CountDownLatch ready = new java.util.concurrent.CountDownLatch(1);
-        Thread t = new Thread(() -> {
-            android.os.Looper.prepare();
-            overlayHandler = new android.os.Handler(android.os.Looper.myLooper());
-            ready.countDown();
-            android.os.Looper.loop();
-        }, "capas");
-        t.setDaemon(true);
-        t.start();
-        ready.await(2, TimeUnit.SECONDS);
-        return overlayHandler;
-    }
-
-    private static String overlayCmd(String command, Parcel data) {
+    private static String sessionCodes() {
         try {
-            String[] a = command.trim().split(" ");
-            final int key = Integer.parseInt(a[1]);
-            final android.os.Handler h = overlayHandler();
-            if (a[0].equals("add")) {
-                final int displayId = Integer.parseInt(a[2]);
-                final WindowManager.LayoutParams lp = data.readParcelable(WindowManager.LayoutParams.class.getClassLoader());
-                final android.view.SurfaceControlViewHost.SurfacePackage pkg =
-                        data.readParcelable(android.view.SurfaceControlViewHost.SurfacePackage.class.getClassLoader());
-                if (lp == null || pkg == null) return "ERR faltan datos";
-                final String[] result = {"ERR sin respuesta"};
-                final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
-                h.post(() -> {
-                    try {
-                        result[0] = overlayAdd(key, displayId, lp, pkg);
-                    } catch (Throwable e) {
-                        result[0] = "ERR " + e;
-                    } finally {
-                        done.countDown();
-                    }
-                });
-                done.await(2, TimeUnit.SECONDS);
-                log("capa " + key + " (" + lp.getTitle() + ") en la pantalla " + displayId + ": " + result[0]);
-                return result[0];
+            Class<?> stub = Class.forName("android.view.IWindowSession$Stub");
+            StringBuilder out = new StringBuilder();
+            for (String name : new String[]{"TRANSACTION_addToDisplay", "TRANSACTION_addToDisplayAsUser",
+                    "TRANSACTION_addToDisplayWithoutInputChannel"}) {
+                try {
+                    java.lang.reflect.Field f = stub.getDeclaredField(name);
+                    f.setAccessible(true);
+                    if (out.length() > 0) out.append(' ');
+                    out.append(f.getInt(null));
+                } catch (NoSuchFieldException ignored) {
+                }
             }
-            if (a[0].equals("update")) {
-                final WindowManager.LayoutParams lp = data.readParcelable(WindowManager.LayoutParams.class.getClassLoader());
-                if (lp == null) return "ERR faltan datos";
-                h.post(() -> {
-                    View v = OVERLAYS.get(key);
-                    WindowManager wm = OVERLAY_WM.get(key);
-                    if (v == null || wm == null) return;
-                    try {
-                        wm.updateViewLayout(v, hostParams(lp));
-                    } catch (Throwable ignored) {
-                    }
-                });
-                return "ok";
-            }
-            if (a[0].equals("remove")) {
-                h.post(() -> overlayRemove(key));
-                return "ok";
-            }
-            return "ERR orden desconocida";
+            return out.toString();
         } catch (Throwable t) {
-            return "ERR " + t;
+            return "";
         }
     }
 
-    /** Las de la app, como ventana del shell. Sin aceleracion: la ventana anfitriona no dibuja nada. */
-    private static WindowManager.LayoutParams hostParams(WindowManager.LayoutParams in) {
-        WindowManager.LayoutParams lp = new WindowManager.LayoutParams();
-        lp.copyFrom(in);
-        lp.flags &= ~WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED;
-        lp.packageName = "com.android.shell";
-        lp.format = android.graphics.PixelFormat.TRANSLUCENT;
-        return lp;
-    }
-
-    private static String overlayAdd(int key, int displayId, WindowManager.LayoutParams in,
-                                     android.view.SurfaceControlViewHost.SurfacePackage pkg) throws Exception {
-        overlayRemove(key);
-        Object dmg = Class.forName("android.hardware.display.DisplayManagerGlobal").getMethod("getInstance").invoke(null);
-        android.view.Display display = (android.view.Display) dmg.getClass()
-                .getMethod("getRealDisplay", int.class).invoke(dmg, displayId);
-        if (display == null) return "ERR no existe la pantalla " + displayId;
-        android.content.Context ctx = shellContext().createDisplayContext(display);
-        WindowManager wm = (WindowManager) ctx.getSystemService(android.content.Context.WINDOW_SERVICE);
-        android.view.SurfaceView sv = new android.view.SurfaceView(ctx);
-        sv.setZOrderOnTop(true);
-        sv.getHolder().setFormat(android.graphics.PixelFormat.TRANSLUCENT);
-        sv.setChildSurfacePackage(pkg);
-        android.widget.FrameLayout root = new android.widget.FrameLayout(ctx);
-        root.addView(sv, new android.widget.FrameLayout.LayoutParams(
-                android.widget.FrameLayout.LayoutParams.MATCH_PARENT, android.widget.FrameLayout.LayoutParams.MATCH_PARENT));
-        wm.addView(root, hostParams(in));
-        OVERLAYS.put(key, root);
-        OVERLAY_WM.put(key, wm);
-        return "ok";
-    }
-
-    private static void overlayRemove(int key) {
-        View v = OVERLAYS.remove(key);
-        WindowManager wm = OVERLAY_WM.remove(key);
-        if (v == null || wm == null) return;
+    /** Datos: sesion de la app, codigo y la llamada original. Respuesta: 1 + la respuesta original, o 0. */
+    private static void sessionAdd(Parcel data, Parcel reply) {
+        Parcel call = Parcel.obtain();
+        Parcel answer = Parcel.obtain();
         try {
-            wm.removeViewImmediate(v);
-        } catch (Throwable ignored) {
+            IBinder session = data.readStrongBinder();
+            int code = data.readInt();
+            call.appendFrom(data, data.dataPosition(), data.dataAvail());
+            call.setDataPosition(0);
+            session.transact(code, call, answer, 0);
+            reply.writeInt(1);
+            reply.appendFrom(answer, 0, answer.dataSize());
+            // Para el registro: excepcion (0 si no hubo) y resultado del alta (negativo = rechazada).
+            answer.setDataPosition(0);
+            int ex = answer.readInt();
+            log("ventana fija: alta " + (ex == 0 ? "resultado " + answer.readInt() : "con excepcion " + ex));
+        } catch (Throwable t) {
+            reply.writeInt(0);
+            log("ventana fija: no se pudo dar de alta (" + t + ")");
+        } finally {
+            call.recycle();
+            answer.recycle();
         }
     }
 
-    private static void overlayRemoveAll() {
-        android.os.Handler h = overlayHandler;
-        if (h == null) return;
-        h.post(() -> {
-            for (Integer k : new java.util.ArrayList<>(OVERLAYS.keySet())) overlayRemove(k);
-        });
+    // ------------------------------------------------------------------ transiciones rapidas
+
+    /*
+     * HyperOS anima las aperturas y los cambios de ventana del escritorio con su propio gestor,
+     * que en estas pantallas falla: al abrir una app oculta el fondo del escritorio un par de
+     * fotogramas (parpadeo negro), y al traer una ventana al frente o recuperarla tras minimizar
+     * a veces la deja invisible aunque el sistema la da por visible. Cuando el puente abre o trae
+     * una ventana pasa su propia "transicion remota": aplica el estado inicial tal cual, sin
+     * animacion, y la da por terminada en el acto. Probado en la tablet: cero fotogramas negros
+     * y las ventanas siempre a la vista.
+     */
+    private static final IBinder QUICK = new Binder() {
+        @Override
+        protected boolean onTransact(int code, Parcel data, Parcel reply, int flags) {
+            // 1 startAnimation, 2 mergeAnimation: (token, info, transaccion, [destino], aviso de fin).
+            if (code != 1 && code != 2) return true;
+            try {
+                data.enforceInterface("android.window.IRemoteTransition");
+                data.readStrongBinder();
+                if (data.readInt() != 0) transitionInfoCreator().createFromParcel(data);
+                android.view.SurfaceControl.Transaction t = data.readInt() != 0
+                        ? android.view.SurfaceControl.Transaction.CREATOR.createFromParcel(data) : null;
+                if (code == 2) data.readStrongBinder();
+                IBinder done = data.readStrongBinder();
+                // Sincrono: si el aviso de fin llegara antes que el estado inicial, la ventana se
+                // quedaria colgando fuera de la pantalla (lo hace la propia transicion al acabar).
+                if (t != null) android.view.SurfaceControl.Transaction.class.getMethod("apply", boolean.class).invoke(t, true);
+                if (done != null) {
+                    Parcel p = Parcel.obtain();
+                    Parcel r = Parcel.obtain();
+                    try {
+                        p.writeInterfaceToken("android.window.IRemoteTransitionFinishedCallback");
+                        p.writeInt(0);
+                        p.writeInt(0);
+                        done.transact(1, p, r, 0);
+                    } finally {
+                        p.recycle();
+                        r.recycle();
+                    }
+                }
+            } catch (Throwable e) {
+                log("transicion rapida: " + e);
+            }
+            return true;
+        }
+    };
+
+    private static android.os.Parcelable.Creator<?> transitionInfoCreator;
+
+    private static android.os.Parcelable.Creator<?> transitionInfoCreator() throws Exception {
+        if (transitionInfoCreator == null) {
+            transitionInfoCreator = (android.os.Parcelable.Creator<?>)
+                    Class.forName("android.window.TransitionInfo").getField("CREATOR").get(null);
+        }
+        return transitionInfoCreator;
+    }
+
+    /** Opciones de inicio con la transicion rapida; si el sistema no la admite, las normales. */
+    private static android.app.ActivityOptions quickOptions() {
+        try {
+            Object remote = Class.forName("android.window.IRemoteTransition$Stub")
+                    .getMethod("asInterface", IBinder.class).invoke(null, QUICK);
+            Class<?> type = Class.forName("android.window.IRemoteTransition");
+            Object rt = Class.forName("android.window.RemoteTransition")
+                    .getConstructor(type, String.class).newInstance(remote, "smartdeck");
+            return (android.app.ActivityOptions) android.app.ActivityOptions.class
+                    .getMethod("makeRemoteTransition", rt.getClass()).invoke(null, rt);
+        } catch (Throwable t) {
+            log("transicion rapida no disponible: " + t);
+            return android.app.ActivityOptions.makeBasic();
+        }
+    }
+
+    /** Trae una tarea al frente con la transicion rapida. Devuelve false si no se pudo. */
+    private static boolean quickFront(Object atm, int id) {
+        try {
+            Object res = atm.getClass().getMethod("startActivityFromRecents", int.class, Bundle.class)
+                    .invoke(atm, id, quickOptions().toBundle());
+            if (!(res instanceof Integer && (Integer) res >= 0 && (Integer) res < 100)) return false;
+            // En una pantalla que no es la de la tablet el sistema la pone delante y le da las
+            // teclas, pero no la apunta como app enfocada: la barra la seguiria viendo de fondo.
+            try {
+                atm.getClass().getMethod("setFocusedTask", int.class).invoke(atm, id);
+            } catch (Throwable ignored) {
+            }
+            return true;
+        } catch (Throwable t) {
+            log("traer al frente " + id + ": " + t);
+            return false;
+        }
     }
 
     // ------------------------------------------------------------------ gesto de la Lupa (monitor)

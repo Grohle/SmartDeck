@@ -31,7 +31,7 @@ object Bridge {
     private const val TX_WM = 40
     private const val TX_DISPLAY = 50
     private const val TX_INPUT = 51
-    private const val TX_OVERLAY = 60
+    private const val TX_SESSION = 61
     const val PAD_PORT = "smartdeck/touchpad"
 
     @Volatile
@@ -190,27 +190,49 @@ object Bridge {
     }
 
     /**
-     * Capa alojada por el puente (ver Daemon.overlayCmd): el puente pone en la pantalla
-     * [displayId] una ventana suya con [params] y le incrusta [surface], que dibuja la app. Las
-     * ventanas del puente no las oculta Android cuando una app (Ajustes, el instalador, un
-     * dialogo de huella...) pide esconder las capas de las apps. Devuelve "ok" si quedo puesta.
+     * Codigos de las llamadas de alta de ventana de IWindowSession en este sistema (ver
+     * Daemon.sessionCodes), o null si el puente no sabe dar de alta ventanas fijas.
      */
-    fun overlayAdd(key: Int, displayId: Int, params: android.view.WindowManager.LayoutParams,
-                   surface: android.view.SurfaceControlViewHost.SurfacePackage): String? =
-        call(TX_OVERLAY) {
-            it.writeString("add $key $displayId")
-            it.writeParcelable(params, 0)
-            it.writeParcelable(surface, 0)
+    fun sessionCodes(): IntArray? {
+        val b = binder ?: return null
+        val data = Parcel.obtain()
+        val reply = Parcel.obtain()
+        return try {
+            data.writeInt(0)
+            if (!b.transact(TX_SESSION, data, reply, 0)) return null
+            reply.readString()?.trim()?.split(" ")?.mapNotNull { it.toIntOrNull() }
+                ?.takeIf { it.isNotEmpty() }?.toIntArray()
+        } catch (_: Exception) {
+            null
+        } finally {
+            data.recycle()
+            reply.recycle()
         }
-
-    /** Mueve o cambia de tamano la capa [key]. No bloquea. */
-    fun overlayUpdate(key: Int, params: android.view.WindowManager.LayoutParams) {
-        call(TX_OVERLAY, oneway = true) { it.writeString("update $key"); it.writeParcelable(params, 0) }
     }
 
-    /** Quita la capa [key]. No bloquea. */
-    fun overlayRemove(key: Int) {
-        call(TX_OVERLAY, oneway = true) { it.writeString("remove $key") }
+    /**
+     * Reenvia al puente una llamada de alta de ventana ([code], [call] tal cual la escribio
+     * Android) para que la haga el con su identidad sobre la sesion [session] de la app. Deja en
+     * [answer] la respuesta original. Devuelve false si no se pudo.
+     */
+    fun sessionAdd(session: IBinder, code: Int, call: Parcel, answer: Parcel?): Boolean {
+        val b = binder ?: return false
+        val data = Parcel.obtain()
+        val reply = Parcel.obtain()
+        return try {
+            data.writeInt(1)
+            data.writeStrongBinder(session)
+            data.writeInt(code)
+            data.appendFrom(call, 0, call.dataSize())
+            if (!b.transact(TX_SESSION, data, reply, 0) || reply.readInt() != 1) return false
+            answer?.appendFrom(reply, reply.dataPosition(), reply.dataAvail())
+            true
+        } catch (_: Exception) {
+            false
+        } finally {
+            data.recycle()
+            reply.recycle()
+        }
     }
 
     /** Crea el raton virtual del panel tactil. Devuelve null si fue bien. */
