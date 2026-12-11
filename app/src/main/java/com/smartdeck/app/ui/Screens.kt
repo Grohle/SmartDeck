@@ -129,6 +129,12 @@ fun DeckScreen(onOpenSettings: () -> Unit = {}) {
                         summary = stringResource(R.string.placement_sum),
                         onSelectedIndexChange = { Dex.monitorSide = sides[it]; tick++ },
                     )
+                    SuperSwitch(
+                        checked = remember(tick) { com.smartdeck.app.ui.ComposeOverlay.hostedEnabled },
+                        onCheckedChange = { com.smartdeck.app.ui.ComposeOverlay.hostedEnabled = it; tick++ },
+                        title = stringResource(R.string.hosted_overlays),
+                        summary = stringResource(R.string.hosted_overlays_sum),
+                    )
                     val sim = remember(tick) { Dex.simulated }
                     SuperSwitch(
                         checked = sim,

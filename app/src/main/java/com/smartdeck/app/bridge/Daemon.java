@@ -7,6 +7,8 @@ import android.os.Bundle;
 import android.os.IBinder;
 import android.os.Parcel;
 import android.os.Process;
+import android.view.View;
+import android.view.WindowManager;
 
 import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
@@ -40,6 +42,8 @@ public final class Daemon {
     static final int TX_DISPLAY = 50;
     /** Hacia el puente: inyectar un evento de entrada (MotionEvent o KeyEvent) en una pantalla. */
     static final int TX_INPUT = 51;
+    /** Capas alojadas: "add CLAVE PANTALLA" (+ LayoutParams + SurfacePackage), "update CLAVE" (+ LayoutParams), "remove CLAVE". */
+    static final int TX_OVERLAY = 60;
     /** Puerto ficticio del panel tactil virtual; la asociacion a pantalla se hace por este nombre. */
     static final String PAD_PORT = "smartdeck/touchpad";
 
@@ -68,6 +72,11 @@ public final class Daemon {
             }
             if (code == TX_DISPLAY) {
                 reply.writeString(displayCmd(data.readString(), data));
+                return true;
+            }
+            if (code == TX_OVERLAY) {
+                String r = overlayCmd(data.readString(), data);
+                if (reply != null) reply.writeString(r);
                 return true;
             }
             if (code == TX_INPUT) {
@@ -147,6 +156,8 @@ public final class Daemon {
                         while (!dead[0]) gate.wait();
                     }
                     appBinder = null;
+                    // Lo que dibujaba la app ya no existe: fuera sus ventanas.
+                    overlayRemoveAll();
                 }
             } catch (Throwable t) {
                 System.out.println("smartdeck bridge: " + t);
@@ -1099,6 +1110,135 @@ public final class Daemon {
         if (pad != null) pad.destroy();
         pad = null;
         padIn = null;
+    }
+
+    // ------------------------------------------------------------------ capas alojadas
+
+    /*
+     * Android oculta las capas flotantes de las apps mientras una app lo pide (Ajustes, el
+     * instalador, los permisos, un dialogo de huella...). No oculta las de quien tiene
+     * INTERNAL_SYSTEM_WINDOW, y el shell lo tiene. Asi que la barra de tareas y las barras de
+     * titulo del escritorio las pone el puente: una ventana suya con una SurfaceView en la que
+     * se incrusta lo que dibuja la app (SurfaceControlViewHost). Los toques van directos a la app.
+     */
+
+    private static volatile android.os.Handler overlayHandler;
+    private static final java.util.Map<Integer, View> OVERLAYS = new java.util.HashMap<>();
+    private static final java.util.Map<Integer, WindowManager> OVERLAY_WM = new java.util.HashMap<>();
+
+    private static synchronized android.os.Handler overlayHandler() throws InterruptedException {
+        if (overlayHandler != null) return overlayHandler;
+        final java.util.concurrent.CountDownLatch ready = new java.util.concurrent.CountDownLatch(1);
+        Thread t = new Thread(() -> {
+            android.os.Looper.prepare();
+            overlayHandler = new android.os.Handler(android.os.Looper.myLooper());
+            ready.countDown();
+            android.os.Looper.loop();
+        }, "capas");
+        t.setDaemon(true);
+        t.start();
+        ready.await(2, TimeUnit.SECONDS);
+        return overlayHandler;
+    }
+
+    private static String overlayCmd(String command, Parcel data) {
+        try {
+            String[] a = command.trim().split(" ");
+            final int key = Integer.parseInt(a[1]);
+            final android.os.Handler h = overlayHandler();
+            if (a[0].equals("add")) {
+                final int displayId = Integer.parseInt(a[2]);
+                final WindowManager.LayoutParams lp = data.readParcelable(WindowManager.LayoutParams.class.getClassLoader());
+                final android.view.SurfaceControlViewHost.SurfacePackage pkg =
+                        data.readParcelable(android.view.SurfaceControlViewHost.SurfacePackage.class.getClassLoader());
+                if (lp == null || pkg == null) return "ERR faltan datos";
+                final String[] result = {"ERR sin respuesta"};
+                final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+                h.post(() -> {
+                    try {
+                        result[0] = overlayAdd(key, displayId, lp, pkg);
+                    } catch (Throwable e) {
+                        result[0] = "ERR " + e;
+                    } finally {
+                        done.countDown();
+                    }
+                });
+                done.await(2, TimeUnit.SECONDS);
+                log("capa " + key + " (" + lp.getTitle() + ") en la pantalla " + displayId + ": " + result[0]);
+                return result[0];
+            }
+            if (a[0].equals("update")) {
+                final WindowManager.LayoutParams lp = data.readParcelable(WindowManager.LayoutParams.class.getClassLoader());
+                if (lp == null) return "ERR faltan datos";
+                h.post(() -> {
+                    View v = OVERLAYS.get(key);
+                    WindowManager wm = OVERLAY_WM.get(key);
+                    if (v == null || wm == null) return;
+                    try {
+                        wm.updateViewLayout(v, hostParams(lp));
+                    } catch (Throwable ignored) {
+                    }
+                });
+                return "ok";
+            }
+            if (a[0].equals("remove")) {
+                h.post(() -> overlayRemove(key));
+                return "ok";
+            }
+            return "ERR orden desconocida";
+        } catch (Throwable t) {
+            return "ERR " + t;
+        }
+    }
+
+    /** Las de la app, como ventana del shell. Sin aceleracion: la ventana anfitriona no dibuja nada. */
+    private static WindowManager.LayoutParams hostParams(WindowManager.LayoutParams in) {
+        WindowManager.LayoutParams lp = new WindowManager.LayoutParams();
+        lp.copyFrom(in);
+        lp.flags &= ~WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED;
+        lp.packageName = "com.android.shell";
+        lp.format = android.graphics.PixelFormat.TRANSLUCENT;
+        return lp;
+    }
+
+    private static String overlayAdd(int key, int displayId, WindowManager.LayoutParams in,
+                                     android.view.SurfaceControlViewHost.SurfacePackage pkg) throws Exception {
+        overlayRemove(key);
+        Object dmg = Class.forName("android.hardware.display.DisplayManagerGlobal").getMethod("getInstance").invoke(null);
+        android.view.Display display = (android.view.Display) dmg.getClass()
+                .getMethod("getRealDisplay", int.class).invoke(dmg, displayId);
+        if (display == null) return "ERR no existe la pantalla " + displayId;
+        android.content.Context ctx = shellContext().createDisplayContext(display);
+        WindowManager wm = (WindowManager) ctx.getSystemService(android.content.Context.WINDOW_SERVICE);
+        android.view.SurfaceView sv = new android.view.SurfaceView(ctx);
+        sv.setZOrderOnTop(true);
+        sv.getHolder().setFormat(android.graphics.PixelFormat.TRANSLUCENT);
+        sv.setChildSurfacePackage(pkg);
+        android.widget.FrameLayout root = new android.widget.FrameLayout(ctx);
+        root.addView(sv, new android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT, android.widget.FrameLayout.LayoutParams.MATCH_PARENT));
+        wm.addView(root, hostParams(in));
+        OVERLAYS.put(key, root);
+        OVERLAY_WM.put(key, wm);
+        return "ok";
+    }
+
+    private static void overlayRemove(int key) {
+        View v = OVERLAYS.remove(key);
+        WindowManager wm = OVERLAY_WM.remove(key);
+        if (v == null || wm == null) return;
+        try {
+            wm.removeViewImmediate(v);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void overlayRemoveAll() {
+        android.os.Handler h = overlayHandler;
+        if (h == null) return;
+        h.post(() -> {
+            for (Integer k : new java.util.ArrayList<>(OVERLAYS.keySet())) overlayRemove(k);
+        });
     }
 
     // ------------------------------------------------------------------ gesto de la Lupa (monitor)

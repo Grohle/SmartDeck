@@ -319,4 +319,6 @@
     <string name="bridge_log_refresh">Refresh</string>
     <string name="resume_desktop">Put the desktop back on the monitor</string>
     <string name="resume_desktop_sum">It is mirroring the tablet now</string>
+    <string name="hosted_overlays">Taskbar and frames always visible</string>
+    <string name="hosted_overlays_sum">The bridge places them so they do not vanish when an app (Settings, the installer…) hides floating overlays. Turn it off if the taskbar does not show or respond</string>
 </resources>

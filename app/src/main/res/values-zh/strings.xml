@@ -318,4 +318,6 @@
     <string name="bridge_log_refresh">刷新</string>
     <string name="resume_desktop">在显示器上恢复桌面</string>
     <string name="resume_desktop_sum">当前正在镜像平板</string>
+    <string name="hosted_overlays">任务栏和窗口框始终可见</string>
+    <string name="hosted_overlays_sum">由桥接放置，这样当应用（设置、安装程序等）隐藏悬浮层时它们也不会消失。如果任务栏不显示或无响应，请关闭此项</string>
 </resources>

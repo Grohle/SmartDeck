@@ -319,4 +319,6 @@
     <string name="bridge_log_refresh">Actualizar</string>
     <string name="resume_desktop">Volver a poner el escritorio en el monitor</string>
     <string name="resume_desktop_sum">Ahora está duplicando la tablet</string>
+    <string name="hosted_overlays">Barra y marcos siempre visibles</string>
+    <string name="hosted_overlays_sum">Los pone el puente, para que no desaparezcan cuando una app (Ajustes, el instalador…) oculta las capas flotantes. Apágalo si la barra no se ve o no responde</string>
 </resources>

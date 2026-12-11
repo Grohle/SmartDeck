@@ -31,6 +31,7 @@ object Bridge {
     private const val TX_WM = 40
     private const val TX_DISPLAY = 50
     private const val TX_INPUT = 51
+    private const val TX_OVERLAY = 60
     const val PAD_PORT = "smartdeck/touchpad"
 
     @Volatile
@@ -87,16 +88,22 @@ object Bridge {
     @Volatile
     var onAttach: (() -> Unit)? = null
 
+    /** Mas interesados en que el puente llegue o se vaya (ademas de onAttach/onDeath). */
+    val attachListeners = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
+    val deathListeners = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
+
     fun attach(b: IBinder) {
         binder = b
         connected = true
         onAttach?.invoke()
+        attachListeners.forEach { it() }
         try {
             b.linkToDeath({
                 if (binder === b) {
                     binder = null
                     connected = false
                     onDeath?.invoke()
+                    deathListeners.forEach { it() }
                 }
             }, 0)
         } catch (_: Exception) {
@@ -180,6 +187,30 @@ object Bridge {
     /** Lleva una tecla a la pantalla virtual ID. No bloquea. */
     fun injectKey(id: Int, ev: KeyEvent) {
         call(TX_INPUT, oneway = true) { it.writeInt(id); it.writeParcelable(ev, 0) }
+    }
+
+    /**
+     * Capa alojada por el puente (ver Daemon.overlayCmd): el puente pone en la pantalla
+     * [displayId] una ventana suya con [params] y le incrusta [surface], que dibuja la app. Las
+     * ventanas del puente no las oculta Android cuando una app (Ajustes, el instalador, un
+     * dialogo de huella...) pide esconder las capas de las apps. Devuelve "ok" si quedo puesta.
+     */
+    fun overlayAdd(key: Int, displayId: Int, params: android.view.WindowManager.LayoutParams,
+                   surface: android.view.SurfaceControlViewHost.SurfacePackage): String? =
+        call(TX_OVERLAY) {
+            it.writeString("add $key $displayId")
+            it.writeParcelable(params, 0)
+            it.writeParcelable(surface, 0)
+        }
+
+    /** Mueve o cambia de tamano la capa [key]. No bloquea. */
+    fun overlayUpdate(key: Int, params: android.view.WindowManager.LayoutParams) {
+        call(TX_OVERLAY, oneway = true) { it.writeString("update $key"); it.writeParcelable(params, 0) }
+    }
+
+    /** Quita la capa [key]. No bloquea. */
+    fun overlayRemove(key: Int) {
+        call(TX_OVERLAY, oneway = true) { it.writeString("remove $key") }
     }
 
     /** Crea el raton virtual del panel tactil. Devuelve null si fue bien. */

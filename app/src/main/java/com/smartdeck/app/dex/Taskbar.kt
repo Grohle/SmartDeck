@@ -69,7 +69,6 @@ import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.window.Popup
 import com.smartdeck.app.R
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -192,13 +191,16 @@ class Taskbar(private val app: Context, val display: Display) {
 
     fun onDisplayChanged() {
         val now = ctx.resources.displayMetrics.densityDpi
-        if (bar != null && now != lastDensity) rebuild()
+        if (bar != null && now != lastDensity) rebuild() else barParams?.let { bar?.update(it) }
     }
 
     fun rebuild() {
         teardown()
         build()
     }
+
+    /** Parametros de la ventana de la barra, para ajustarla si cambia el tamano de la pantalla. */
+    private var barParams: WindowManager.LayoutParams? = null
 
     private fun build() {
         if (bar != null) return
@@ -218,8 +220,10 @@ class Taskbar(private val app: Context, val display: Display) {
             // Sin esto Android la sube para dejar hueco a la zona de gestos y queda una franja debajo.
             fitInsetsTypes = 0
         }
+        barParams = lp
         val overlay = try {
-            ComposeOverlay(ctx).also { it.attach(lp) { BarContent() } }
+            // Persistente: la pone el puente, para que ninguna app la pueda ocultar.
+            ComposeOverlay(ctx).also { it.attach(lp, persistent = true) { BarContent() } }
         } catch (t: Throwable) {
             Log.w("SmartDeck", "barra en pantalla ${display.displayId}: no se pudo montar (${t.message})")
             return
@@ -324,7 +328,7 @@ class Taskbar(private val app: Context, val display: Display) {
         val win = mutableStateOf(first)
         val active = mutableStateOf(false)
         val lp = overlayParams(first.bounds.left, first.bounds.top - capPx, first.bounds.width(), capPx, "SmartDeck título")
-        val overlay = ComposeOverlay(ctx).also { it.attach(lp) { CaptionContent(this) } }
+        val overlay = ComposeOverlay(ctx).also { it.attach(lp, persistent = true) { CaptionContent(this) } }
 
         fun move(w: Win, isActive: Boolean) {
             win.value = w
@@ -428,7 +432,7 @@ class Taskbar(private val app: Context, val display: Display) {
         }
         val fresh = overlayParams(x, y, side, side, "SmartDeck tamaño")
         gripParams = fresh
-        grip = ComposeOverlay(ctx).also { it.attach(fresh) { GripContent() } }
+        grip = ComposeOverlay(ctx).also { it.attach(fresh, persistent = true) { GripContent() } }
     }
 
     private fun showGhost(r: Rect) {
@@ -799,49 +803,38 @@ class Taskbar(private val app: Context, val display: Display) {
     }
 
     /**
-     * Boton de icono de la barra, con su nombre en un globo al pasar el raton por encima (y al
-     * mantenerlo pulsado con el dedo).
+     * Boton de icono de la barra. Al pasar el raton por encima (o al mantenerlo pulsado con el
+     * dedo) se despliega su nombre al lado, dentro de la propia barra: una ventana emergente no
+     * se puede abrir desde una capa que aloja el puente.
      */
     @OptIn(ExperimentalFoundationApi::class)
     @Composable
     private fun BarIconButton(icon: Int, label: String, onClick: () -> Unit) {
         var hover by remember { mutableStateOf(false) }
-        Box(contentAlignment = Alignment.Center) {
-            Box(
-                Modifier.size(40.dp).clip(RoundedCornerShape(10.dp))
-                    .background(if (hover) Color(0x24FFFFFF) else Color.Transparent)
-                    .pointerInput(Unit) {
-                        awaitPointerEventScope {
-                            while (true) {
-                                val e = awaitPointerEvent()
-                                when (e.type) {
-                                    androidx.compose.ui.input.pointer.PointerEventType.Enter -> hover = true
-                                    androidx.compose.ui.input.pointer.PointerEventType.Exit -> hover = false
-                                }
+        Row(
+            Modifier.height(40.dp).clip(RoundedCornerShape(10.dp))
+                .background(if (hover) Color(0x24FFFFFF) else Color.Transparent)
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val e = awaitPointerEvent()
+                            when (e.type) {
+                                androidx.compose.ui.input.pointer.PointerEventType.Enter -> hover = true
+                                androidx.compose.ui.input.pointer.PointerEventType.Exit -> hover = false
                             }
                         }
                     }
-                    .combinedClickable(onClick = { hover = false; onClick() }, onLongClick = { hover = true }),
-                contentAlignment = Alignment.Center,
-            ) {
-                Image(
-                    androidx.compose.ui.res.painterResource(icon), label, Modifier.size(20.dp),
-                    colorFilter = ColorFilter.tint(TextMain),
-                )
-            }
-            if (hover) {
-                // El globo va hacia dentro de la pantalla: encima si la barra esta abajo, debajo si esta arriba.
-                Popup(
-                    alignment = if (DexPrefs.barOnTop) Alignment.BottomCenter else Alignment.TopCenter,
-                    offset = androidx.compose.ui.unit.IntOffset(0, if (DexPrefs.barOnTop) 56 else -56),
-                ) {
-                    BasicText(
-                        label,
-                        Modifier.clip(RoundedCornerShape(8.dp)).background(PanelColor).border(1.dp, Line, RoundedCornerShape(8.dp))
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                        style = TextStyle(color = TextMain, fontSize = 12.sp),
-                    )
                 }
+                .combinedClickable(onClick = { hover = false; onClick() }, onLongClick = { hover = true })
+                .padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Image(
+                androidx.compose.ui.res.painterResource(icon), label, Modifier.size(20.dp),
+                colorFilter = ColorFilter.tint(TextMain),
+            )
+            androidx.compose.animation.AnimatedVisibility(hover) {
+                BasicText(label, Modifier.padding(start = 8.dp), style = TextStyle(color = TextMain, fontSize = 13.sp))
             }
         }
     }
