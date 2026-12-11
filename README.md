@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/media/logo.svg" width="112" alt="SmartDeck logo">
+</p>
+
 <h1 align="center">SmartDeck</h1>
 
 <p align="center">
@@ -8,12 +12,13 @@
   <a href="https://github.com/Grohle/SmartDeck/releases/latest"><img src="https://img.shields.io/github/v/release/Grohle/SmartDeck?color=FF8800&label=release" alt="Latest release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-333333" alt="MIT licence"></a>
   <img src="https://img.shields.io/badge/tested%20on-Xiaomi%20Pad%208%20Pro-000000" alt="Tested on the Xiaomi Pad 8 Pro">
+  <img src="https://img.shields.io/badge/next-POCO%20F9%20Ultra-888888" alt="Next: POCO F9 Ultra">
   <img src="https://img.shields.io/badge/HyperOS%203%20%C2%B7%20Android%2016-no%20root-555555" alt="HyperOS 3, Android 16, no root">
   <img src="https://img.shields.io/badge/Kotlin%20%C2%B7%20Compose-miuix-555555" alt="Kotlin, Compose, miuix">
 </p>
 
 <p align="center">
-  <a href="https://buymeacoffee.com/grohle"><img src="https://img.shields.io/badge/buy%20me%20a%20coffee-grohle-FF8800" height="28" alt="Buy me a coffee"></a>
+  <a href="https://buymeacoffee.com/grohle"><img src="docs/media/donate.svg" height="56" alt="Buy me a coffee"></a>
 </p>
 
 ---
