@@ -22,6 +22,10 @@ import kotlin.math.abs
  * de los paneles tactiles y avisa de cada deslizamiento rapido (un dedo en pantalla, dos en un
  * panel tactil; ver Daemon.touches); aqui se decide si fue un gesto vertical hecho sobre el Home.
  *
+ * En la pantalla el aviso llega en marcha, con el dedo todavia abajo: asi la Lupa esta encima
+ * antes de que el launcher pueda tratar el gesto como clic de un icono (y si aun lo hace, la app
+ * que arranca pasa por debajo y se recoge).
+ *
  * Se hace asi, y no con el gesto de busqueda del launcher, porque el launcher mete su propia
  * animacion (una pantalla gris) y se recarga al volver; de este modo el Home ni se entera y la
  * Lupa aparece encima sin parpadeos.
@@ -89,6 +93,11 @@ object HomeSwipe {
             // y la lupa sale igual, con una segunda pasada para las apps tardias en crearse.
             closeStray()
             main.post { LupaOverlay.show(app) }
+            // Con el aviso en marcha, la Lupa esta encima antes de que el launcher trate el
+            // gesto como clic de icono; si aun asi arranca su app, pasa debajo y se recoge en
+            // cuanto aparece, con dos pasadas para las apps tardias.
+            Thread.sleep(500)
+            closeStray()
             Thread.sleep(500)
             closeStray()
         }

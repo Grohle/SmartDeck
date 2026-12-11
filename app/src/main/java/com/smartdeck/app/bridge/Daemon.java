@@ -1164,7 +1164,7 @@ public final class Daemon {
             boolean[] active = new boolean[32];
             int slot = 0, count = 0, most = 0, primary = 0;
             long x = 0, y = 0, x0 = 0, y0 = 0, t0 = 0;
-            boolean haveX = false, haveY = false;
+            boolean haveX = false, haveY = false, sent = false;
             String line;
             while ((line = r.readLine()) != null) {
                 int at = line.indexOf("ABS_MT_");
@@ -1186,11 +1186,11 @@ public final class Daemon {
                                 count = 0;
                                 long dt = System.currentTimeMillis() - t0;
                                 IBinder app = appBinder;
-                                // En el panel tactil se admiten dos dedos (o tres, si la palma
-                                // roza) y un gesto mas largo: las fundas son pequenas y los
-                                // deslizamientos duran mas que en la pantalla.
-                                boolean fingers = pad ? most >= 2 && most <= 3 : most == 1;
-                                if (fingers && haveX && haveY && dt < (pad ? 1000 : 700) && app != null) {
+                                // En el panel tactil solo cuentan dos dedos: el de tres es
+                                // la multitarea de HyperOS y no hay que tomarlo. El gesto puede
+                                // durar mas que en la pantalla: las fundas son pequenas.
+                                boolean fingers = pad ? most == 2 : most == 1;
+                                if (!sent && fingers && haveX && haveY && dt < (pad ? 1000 : 700) && app != null) {
                                     double dx = Math.abs(x - x0) / (double) maxX;
                                     double dy = Math.abs(y - y0) / (double) maxY;
                                     if (dx > 0.05 || dy > 0.05) {
@@ -1216,6 +1216,7 @@ public final class Daemon {
                                 most = 1;
                                 haveX = false;
                                 haveY = false;
+                                sent = false;
                                 t0 = System.currentTimeMillis();
                             } else {
                                 most = Math.max(most, count);
@@ -1237,6 +1238,31 @@ public final class Daemon {
                             if (!haveY) {
                                 y0 = value;
                                 haveY = true;
+                            } else if (!pad && !sent) {
+                                // En la pantalla el gesto se avisa en marcha, con el dedo aun
+                                // abajo: la Lupa sale antes de que el launcher pueda tratar el
+                                // deslizamiento como clic de un icono. Mismos umbrales que al
+                                // soltar (13% de la pantalla, vertical, rapido), para no colar
+                                // gestos que al final no valdrian.
+                                long dt = System.currentTimeMillis() - t0;
+                                long dy = Math.abs(y - y0) * 10000 / maxY;
+                                long dx = Math.abs(x - x0) * 10000 / maxX;
+                                IBinder app = appBinder;
+                                if (haveX && app != null && dt >= 30 && dt <= 480 &&
+                                        dy >= 1300 && dy * 10 >= dx * 22) {
+                                    Parcel data = Parcel.obtain();
+                                    try {
+                                        data.writeIntArray(new int[]{
+                                                (int) (x0 * 10000 / maxX), (int) (y0 * 10000 / maxY),
+                                                (int) (x * 10000 / maxX), (int) (y * 10000 / maxY), (int) dt,
+                                                most, 0});
+                                        app.transact(TX_SWIPE, data, null, IBinder.FLAG_ONEWAY);
+                                        sent = true;
+                                    } catch (Exception ignored) {
+                                    } finally {
+                                        data.recycle();
+                                    }
+                                }
                             }
                         }
                         break;
