@@ -241,6 +241,14 @@ object AutoBridge {
         forced = false
         if (Bridge.isAlive && !replace) return null
         say("Arrancando el puente…")
+
+        // 0) Con root no hace falta el servicio de depuracion. Si su falla, se sigue por adb.
+        var rootWhy = ""
+        if (Root.enabled(app)) {
+            rootWhy = startWithRoot(replace) ?: return null
+            Log.w(TAG, "autopuente: root: $rootWhy")
+        }
+
         val id = identity()
         val cert = AdbClient.selfSigned(id.key, id.pub, "SmartDeck")
         var client: AdbClient? = null
@@ -273,6 +281,7 @@ object AutoBridge {
         if (client == null) {
             val port = wirelessPort()
             if (port == null) {
+                if (rootWhy.isNotEmpty()) return rootWhy
                 return "Sin acceso al servicio de depuración. Conecta la tablet a una Wi‑Fi (o al PC y ejecuta iniciar_puente) $why".trim()
             }
             val wireless = try {
@@ -307,6 +316,24 @@ object AutoBridge {
             }
             return "El puente no respondió: ${out.trim().takeLast(160)}"
         }
+    }
+
+    /**
+     * Arranca el puente con su: el mismo guion que por adb, ejecutado como root (ver Root).
+     * Devuelve null si quedo en marcha, o el motivo por el que no.
+     */
+    private fun startWithRoot(replace: Boolean): String? {
+        val script = File(app.filesDir, "puente.sh")
+        app.assets.open("puente.sh").use { input -> script.outputStream().use { input.copyTo(it) } }
+        val out = Root.run("sh ${script.path}", 30_000)
+            ?: return "Root no disponible o denegado; se usa la depuración"
+        Log.i(TAG, "autopuente (root): ${out.trim()}")
+        if (replace) Thread.sleep(1200)
+        for (i in 0 until 30) {
+            if (Bridge.isAlive) return null
+            Thread.sleep(100)
+        }
+        return "El puente no respondió (root): ${out.trim().takeLast(160)}"
     }
 
     private fun portOpen(port: Int, timeoutMs: Int = 400): Boolean = try {

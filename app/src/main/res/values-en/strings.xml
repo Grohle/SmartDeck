@@ -230,4 +230,51 @@
     <!-- Notifications -->
     <string name="notif_external_title">External display connected</string>
     <string name="notif_external_text">Tap to use the tablet as touch panel and keyboard</string>
+
+    <!-- Menus Deck / Lupa / Ajustes, actualizador y modo root -->
+    <string name="tab_deck">Deck</string>
+    <string name="tab_settings">Settings</string>
+    <string name="nav_tiling">Window tiling</string>
+    <string name="nav_tiling_sum">Arrange open windows in columns or a grid</string>
+    <string name="nav_spaces_sum">Groups of apps that open together, each in its place</string>
+    <string name="nav_tuning">Fine tuning</string>
+    <string name="nav_tuning_sum">Dock gap and RAM cleaning when opening a space</string>
+    <string name="nav_external_opts">External display options</string>
+    <string name="nav_external_opts_sum">Monitor position and simulated display</string>
+    <string name="nav_look_sum">Wallpaper, colour, taskbar and size</string>
+    <string name="vdesk">Virtual desktop</string>
+    <string name="vdesk_sum">A full desktop inside the tablet, no monitor needed</string>
+    <string name="st_pad_pointer">Touchpad and pointer</string>
+    <string name="st_system">System</string>
+    <string name="nav_ram">RAM</string>
+    <string name="nav_ram_sum">%1$s of %2$s used</string>
+    <string name="st_state">Status</string>
+    <string name="upd_banner">A new version is available: %1$s</string>
+    <string name="upd_banner_sum">Tap to see it in Settings</string>
+    <string name="upd_check">Check for updates</string>
+    <string name="upd_check_sum">Looks for the latest release on GitHub</string>
+    <string name="upd_latest">Latest release</string>
+    <string name="upd_state_idle">Not checked</string>
+    <string name="upd_state_checking">Checking…</string>
+    <string name="upd_state_uptodate">Up to date</string>
+    <string name="upd_state_available">Available: %1$s</string>
+    <string name="upd_state_downloading">Downloading %1$s… %2$d %%</string>
+    <string name="upd_state_downloading_nosize">Downloading %1$s…</string>
+    <string name="upd_state_ready">%1$s downloaded, ready to install</string>
+    <string name="upd_state_installing">Installing %1$s: confirm on screen</string>
+    <string name="upd_state_permission">Permission to install apps is missing</string>
+    <string name="upd_do">Update to %1$s</string>
+    <string name="upd_do_sum">Downloads the APK and installs it over this one, keeping your data</string>
+    <string name="upd_install">Install %1$s</string>
+    <string name="upd_install_sum">Already downloaded: it won’t be fetched again</string>
+    <string name="upd_perm">Install unknown apps</string>
+    <string name="upd_perm_ok">Allowed</string>
+    <string name="upd_perm_missing">Missing: tap to allow it (Android requires it to update)</string>
+    <string name="upd_cancelled">Installation cancelled; the APK is kept to try again</string>
+    <string name="root_mode">Use root</string>
+    <string name="root_mode_sum">The bridge starts with su: no debugging, Wi‑Fi or PC needed, and it survives USB changes</string>
+    <string name="root_missing">No root (su) found on this tablet</string>
+    <string name="root_denied">Root denied or unavailable</string>
+    <string name="root_checking">Requesting root…</string>
+    <string name="retry">Try again</string>
 </resources>

@@ -230,4 +230,51 @@
     <!-- Notifications -->
     <string name="notif_external_title">Écran externe connecté</string>
     <string name="notif_external_text">Touchez pour utiliser la tablette comme pavé tactile et clavier</string>
+
+    <!-- Menus Deck / Lupa / Ajustes, actualizador y modo root -->
+    <string name="tab_deck">Deck</string>
+    <string name="tab_settings">Réglages</string>
+    <string name="nav_tiling">Mosaïque des fenêtres</string>
+    <string name="nav_tiling_sum">Range les fenêtres ouvertes en colonnes ou en grille</string>
+    <string name="nav_spaces_sum">Groupes d’apps qui s’ouvrent ensemble, chacune à sa place</string>
+    <string name="nav_tuning">Réglages fins</string>
+    <string name="nav_tuning_sum">Espace du dock et nettoyage de la RAM à l’ouverture d’un espace</string>
+    <string name="nav_external_opts">Options de l’écran externe</string>
+    <string name="nav_external_opts_sum">Position du moniteur et écran simulé</string>
+    <string name="nav_look_sum">Fond, couleur, barre des tâches et taille</string>
+    <string name="vdesk">Bureau virtuel</string>
+    <string name="vdesk_sum">Un bureau complet dans la tablette, sans moniteur</string>
+    <string name="st_pad_pointer">Pavé tactile et pointeur</string>
+    <string name="st_system">Système</string>
+    <string name="nav_ram">Mémoire vive</string>
+    <string name="nav_ram_sum">%1$s utilisés sur %2$s</string>
+    <string name="st_state">État</string>
+    <string name="upd_banner">Une nouvelle version est disponible : %1$s</string>
+    <string name="upd_banner_sum">Touchez pour la voir dans Réglages</string>
+    <string name="upd_check">Rechercher des mises à jour</string>
+    <string name="upd_check_sum">Cherche la dernière version publiée sur GitHub</string>
+    <string name="upd_latest">Dernière publiée</string>
+    <string name="upd_state_idle">Non vérifié</string>
+    <string name="upd_state_checking">Recherche…</string>
+    <string name="upd_state_uptodate">À jour</string>
+    <string name="upd_state_available">Disponible : %1$s</string>
+    <string name="upd_state_downloading">Téléchargement de %1$s… %2$d %%</string>
+    <string name="upd_state_downloading_nosize">Téléchargement de %1$s…</string>
+    <string name="upd_state_ready">%1$s téléchargée, prête à installer</string>
+    <string name="upd_state_installing">Installation de %1$s : confirmez à l’écran</string>
+    <string name="upd_state_permission">Autorisation d’installer des apps manquante</string>
+    <string name="upd_do">Mettre à jour vers %1$s</string>
+    <string name="upd_do_sum">Télécharge l’APK et l’installe par-dessus, sans perdre de données</string>
+    <string name="upd_install">Installer %1$s</string>
+    <string name="upd_install_sum">Déjà téléchargée : pas de nouveau téléchargement</string>
+    <string name="upd_perm">Installer des apps inconnues</string>
+    <string name="upd_perm_ok">Autorisé</string>
+    <string name="upd_perm_missing">Manquant : touchez pour l’autoriser (Android l’exige pour mettre à jour)</string>
+    <string name="upd_cancelled">Installation annulée ; l’APK est conservée pour réessayer</string>
+    <string name="root_mode">Utiliser root</string>
+    <string name="root_mode_sum">Le pont démarre avec su : ni débogage, ni Wi‑Fi, ni PC, et il survit aux changements USB</string>
+    <string name="root_missing">Aucun root (su) détecté sur cette tablette</string>
+    <string name="root_denied">Root refusé ou indisponible</string>
+    <string name="root_checking">Demande de root…</string>
+    <string name="retry">Réessayer</string>
 </resources>
