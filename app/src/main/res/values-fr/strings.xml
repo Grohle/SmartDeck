@@ -312,4 +312,6 @@
     <string name="db_ltebc">Diffusion LTE Qualcomm</string>
     <string name="db_crossdevice">Lien avec Windows (service multi-appareils)</string>
     <string name="debloat_not_ours">Hors de la liste de debloat : peut-être ainsi d’origine</string>
+    <string name="side_top">L\'écran est au-dessus</string>
+    <string name="side_bottom">L\'écran est en dessous</string>
 </resources>

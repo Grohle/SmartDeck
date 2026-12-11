@@ -155,12 +155,25 @@ object Dex {
             main.post { sync() }
         }
 
-    /** Lado de la tablet por el que el raton pasa al monitor: true = derecha. */
-    var monitorOnRight: Boolean
-        get() = App.prefs.getBoolean("dexRight", true)
+    /** Donde esta el monitor respecto a la tablet: por ese borde pasa el raton de una a otra. */
+    enum class Side { RIGHT, LEFT, TOP, BOTTOM }
+
+    var monitorSide: Side
+        get() = App.prefs.getString("dexSide", null)?.let { runCatching { Side.valueOf(it) }.getOrNull() }
+            // Versiones anteriores solo guardaban derecha/izquierda.
+            ?: if (App.prefs.getBoolean("dexRight", true)) Side.RIGHT else Side.LEFT
         set(v) {
-            App.prefs.edit().putBoolean("dexRight", v).apply()
+            App.prefs.edit().putString("dexSide", v.name).apply()
             main.post { removeTabletEdge(); sync(); bars.values.forEach { it.rebuildEdge() } }
+        }
+
+    /** Borde del monitor por el que se vuelve a la tablet: el opuesto. */
+    internal val returnSide: Side
+        get() = when (monitorSide) {
+            Side.RIGHT -> Side.LEFT
+            Side.LEFT -> Side.RIGHT
+            Side.TOP -> Side.BOTTOM
+            Side.BOTTOM -> Side.TOP
         }
 
     val simulated: Boolean get() = !Sys.get(app, Table.GLOBAL, SIMULATED).isNullOrBlank()
@@ -506,20 +519,49 @@ object Dex {
         App.io.execute { routePointer(toExternal) }
     }
 
-    /** Franja de 3 px en el borde de la tablet: cuando el raton llega a ella, salta al monitor. */
+    /**
+     * Franja de 3 px en el borde de la tablet: cuando el raton llega a ella, salta al monitor.
+     * Arriba y abajo la barra de estado y la de gestos quedan por encima de cualquier capa de una
+     * app y se quedarian el raton; por eso ahi lo vigila ademas el puente (ver bridgeEdge).
+     */
     private fun addTabletEdge() {
+        bridgeEdge()
         if (tabletEdge != null) return
         val wm = app.getSystemService(WindowManager::class.java)
         val v = View(app)
         v.setOnHoverListener { _, e -> edgeHit(e, toExternal = true); false }
         try {
-            wm.addView(v, edgeParams(if (monitorOnRight) Gravity.END else Gravity.START))
+            wm.addView(v, edgeParams(monitorSide))
             tabletEdge = v
         } catch (_: Exception) {
         }
     }
 
+    /**
+     * Arriba o abajo, el puente vigila el puntero en la tablet (su monitor de gestos lo recibe
+     * por encima de las barras del sistema) y avisa al llegar al borde. A los lados basta la franja.
+     */
+    internal fun bridgeEdge() {
+        val side = when {
+            tabletEdge == null && displays.isEmpty() -> "none"
+            monitorSide == Side.TOP -> "top"
+            monitorSide == Side.BOTTOM -> "bottom"
+            else -> "none"
+        }
+        App.io.execute { Bridge.wm("edge $side") }
+    }
+
+    /** El puente vio el raton en el borde de la tablet que lleva al monitor. */
+    internal fun bridgeEdgeHit() {
+        if (pointerOnExternal || displays.isEmpty()) return
+        val now = System.currentTimeMillis()
+        if (now - lastRoute < 900) return
+        lastRoute = now
+        App.io.execute { routePointer(true) }
+    }
+
     private fun removeTabletEdge() {
+        App.io.execute { Bridge.wm("edge none") }
         val v = tabletEdge ?: return
         tabletEdge = null
         try {
@@ -528,15 +570,27 @@ object Dex {
         }
     }
 
-    internal fun edgeParams(gravity: Int) = WindowManager.LayoutParams(
-        3, WindowManager.LayoutParams.MATCH_PARENT,
-        WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-        PixelFormat.TRANSLUCENT,
-    ).apply {
-        this.gravity = gravity or Gravity.CENTER_VERTICAL
-        title = "SmartDeck borde"
-        layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+    /** Franja de 3 px pegada al borde [side]: vertical a los lados, horizontal arriba y abajo. */
+    internal fun edgeParams(side: Side): WindowManager.LayoutParams {
+        val vertical = side == Side.LEFT || side == Side.RIGHT
+        return WindowManager.LayoutParams(
+            if (vertical) 3 else WindowManager.LayoutParams.MATCH_PARENT,
+            if (vertical) WindowManager.LayoutParams.MATCH_PARENT else 3,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = when (side) {
+                Side.RIGHT -> Gravity.END or Gravity.CENTER_VERTICAL
+                Side.LEFT -> Gravity.START or Gravity.CENTER_VERTICAL
+                Side.TOP -> Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                Side.BOTTOM -> Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            }
+            // Que no la aparten las barras del sistema: tiene que llegar al borde fisico.
+            fitInsetsTypes = 0
+            title = "SmartDeck borde"
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+        }
     }
 }

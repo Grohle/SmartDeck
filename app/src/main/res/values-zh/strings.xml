@@ -311,4 +311,6 @@
     <string name="db_ltebc">高通 LTE 广播</string>
     <string name="db_crossdevice">连接至 Windows（跨设备服务）</string>
     <string name="debloat_not_ours">不在精简列表中：可能出厂即如此</string>
+    <string name="side_top">显示器在上方</string>
+    <string name="side_bottom">显示器在下方</string>
 </resources>

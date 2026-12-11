@@ -116,14 +116,18 @@ fun DeckScreen(onOpenSettings: () -> Unit = {}) {
             item {
                 Column(PageWidth) {
                 Card(CardMargin) {
-                    val sides = listOf(stringResource(R.string.side_right), stringResource(R.string.side_left))
-                    val right = remember(tick) { Dex.monitorOnRight }
+                    val sides = listOf(Dex.Side.RIGHT, Dex.Side.LEFT, Dex.Side.TOP, Dex.Side.BOTTOM)
+                    val names = listOf(
+                        stringResource(R.string.side_right), stringResource(R.string.side_left),
+                        stringResource(R.string.side_top), stringResource(R.string.side_bottom),
+                    )
+                    val side = remember(tick) { Dex.monitorSide }
                     SuperDropdown(
-                        items = sides,
-                        selectedIndex = if (right) 0 else 1,
+                        items = names,
+                        selectedIndex = sides.indexOf(side).coerceAtLeast(0),
                         title = stringResource(R.string.placement),
                         summary = stringResource(R.string.placement_sum),
-                        onSelectedIndexChange = { Dex.monitorOnRight = it == 0; tick++ },
+                        onSelectedIndexChange = { Dex.monitorSide = sides[it]; tick++ },
                     )
                     val sim = remember(tick) { Dex.simulated }
                     SuperSwitch(

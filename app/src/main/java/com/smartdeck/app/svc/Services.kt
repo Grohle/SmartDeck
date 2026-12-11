@@ -80,6 +80,8 @@ object Actions {
             "minimize" -> App.io.execute { Windows.all()?.firstOrNull { it.focused && it.windowed }?.let { Windows.minimize(it) } }
             "close" -> App.io.execute { Windows.all()?.firstOrNull { it.focused && it.windowed }?.let { Windows.close(it) } }
             "touchpad" -> Touchpad.toggle(ctx)
+            // No es un atajo: el puente vio el raton en el borde de la tablet que lleva al monitor.
+            "edge" -> Dex.bridgeEdgeHit()
         }
     }
 }

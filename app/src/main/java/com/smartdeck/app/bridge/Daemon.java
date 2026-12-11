@@ -457,6 +457,7 @@ public final class Daemon {
         try {
             String[] a = command.trim().split(" ");
             if (a[0].equals("gesture")) return gestureConfig(a);
+            if (a[0].equals("edge")) return edgeConfig(a);
             Object atm = atm();
             java.util.List<?> roots = (java.util.List<?>) atm.getClass().getMethod("getAllRootTaskInfos").invoke(atm);
             if (a[0].equals("list")) {
@@ -1218,7 +1219,70 @@ public final class Daemon {
         }
     }
 
+    // ------------------------------------------------------------------ borde de la tablet (raton)
+
+    /** Borde de la tablet que lleva al monitor y que vigila el puente: 0 ninguno, 1 arriba, 2 abajo. */
+    private static volatile int edgeSide;
+    private static long lastEdgeHit, edgeSizeAt;
+    private static int edgeHeight = 1;
+
+    /**
+     * "edge top|bottom|none". Arriba y abajo de la tablet estan la barra de estado y la de gestos,
+     * que quedan por encima de cualquier capa de una app y se quedarian el raton; el monitor de
+     * gestos, en cambio, recibe el puntero de toda la pantalla.
+     */
+    private static String edgeConfig(String[] a) {
+        edgeSide = a.length < 2 ? 0 : a[1].equals("top") ? 1 : a[1].equals("bottom") ? 2 : 0;
+        synchronized (Daemon.class) {
+            if (!monitorStarted) {
+                monitorStarted = true;
+                startGestureMonitor();
+            }
+        }
+        return monitorOk ? "ok" : "ok sin monitor";
+    }
+
+    /** Raton (o panel tactil de la funda) en la tablet: si toca el borde del monitor, avisa a la app. */
+    private static boolean onPointerMotion(android.view.MotionEvent ev) {
+        // El panel tactil de la funda mueve el puntero como un raton (origen MOUSE o TOUCHPAD);
+        // la pantalla tactil y el lapiz tienen otros origenes y siguen hacia el gesto.
+        boolean pointer = ev.isFromSource(android.view.InputDevice.SOURCE_MOUSE)
+                || ev.isFromSource(android.view.InputDevice.SOURCE_TOUCHPAD);
+        if (!pointer) return false;
+        int side = edgeSide;
+        if (side == 0) return true;
+        int action = ev.getActionMasked();
+        if (action != android.view.MotionEvent.ACTION_HOVER_MOVE && action != android.view.MotionEvent.ACTION_MOVE) return true;
+        android.view.InputDevice dev = ev.getDevice();
+        if (dev != null && dev.getName() != null && dev.getName().contains("SmartDeck")) return true; // el panel tactil propio
+        float y = ev.getY();
+        long t = android.os.SystemClock.uptimeMillis();
+        if (t - edgeSizeAt > 2000) { // el tamano cambia al girar; no hace falta mirarlo en cada evento
+            edgeHeight = displaySize()[1];
+            edgeSizeAt = t;
+        }
+        int h = edgeHeight;
+        boolean hit = side == 1 ? y <= 1f : y >= h - 2f;
+        if (!hit) return true;
+        long now = android.os.SystemClock.uptimeMillis();
+        if (now - lastEdgeHit < 900) return true;
+        lastEdgeHit = now;
+        IBinder app = appBinder;
+        if (app == null) return true;
+        Parcel data = Parcel.obtain();
+        try {
+            data.writeString("edge");
+            app.transact(TX_HOTKEY, data, null, IBinder.FLAG_ONEWAY);
+        } catch (Exception ignored) {
+        } finally {
+            data.recycle();
+        }
+        return true;
+    }
+
     private static void onGestureMotion(android.view.MotionEvent ev) {
+        // El puntero del raton no es un gesto: solo sirve para el borde que lleva al monitor.
+        if (onPointerMotion(ev)) return;
         switch (ev.getActionMasked()) {
             case android.view.MotionEvent.ACTION_DOWN: {
                 gStolen = false;

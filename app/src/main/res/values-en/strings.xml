@@ -312,4 +312,6 @@
     <string name="db_ltebc">Qualcomm LTE broadcast</string>
     <string name="db_crossdevice">Phone Link (cross-device service)</string>
     <string name="debloat_not_ours">Not in the debloat list: it may come like this from the factory</string>
+    <string name="side_top">The monitor is above</string>
+    <string name="side_bottom">The monitor is below</string>
 </resources>

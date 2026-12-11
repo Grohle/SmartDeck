@@ -292,9 +292,11 @@ class Taskbar(private val app: Context, val display: Display) {
         val v = View(ctx)
         v.setOnHoverListener { _, e -> Dex.edgeHit(e, toExternal = false); false }
         try {
-            // Lado contrario al de la tablet: si el monitor esta a la derecha, se vuelve por su borde izquierdo.
+            // Lado contrario al de la tablet: si el monitor esta a la derecha, se vuelve por su borde
+            // izquierdo; si esta arriba, por su borde de abajo. Se monta despues de la barra de
+            // tareas, asi que queda encima de ella cuando comparten borde.
             ctx.getSystemService(WindowManager::class.java)
-                .addView(v, Dex.edgeParams(if (Dex.monitorOnRight) Gravity.START else Gravity.END))
+                .addView(v, Dex.edgeParams(Dex.returnSide))
             edge = v
         } catch (_: Exception) {
         }
