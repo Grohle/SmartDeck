@@ -313,4 +313,7 @@
     <string name="debloat_not_ours">不在精简列表中：可能出厂即如此</string>
     <string name="side_top">显示器在上方</string>
     <string name="side_bottom">显示器在下方</string>
+    <string name="bridge_log">桥接日志</string>
+    <string name="bridge_log_sum">桥接正在执行的操作；用于诊断问题</string>
+    <string name="bridge_log_refresh">刷新</string>
 </resources>

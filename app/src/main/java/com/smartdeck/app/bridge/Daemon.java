@@ -1306,20 +1306,32 @@ public final class Daemon {
                 gDownTime = ev.getEventTime();
                 // No los que nacen en la barra de estado o en la de navegacion.
                 float fy = gy0 / gHeight;
-                if (fy < 0.07f || fy > 0.90f) gTracking = false;
+                if (fy < 0.07f || fy > 0.90f) {
+                    gTracking = false;
+                    return;
+                }
+                // La guarda se pone ya, pero permisiva: decide en el momento en que el launcher
+                // pida abrir algo, segun cuanto se haya desplazado el dedo (ver GUARD).
+                liveDx = 0;
+                liveDy = 0;
+                liveHeight = gHeight;
+                liveDown = true;
+                guardKeep(5000);
                 return;
             }
             case android.view.MotionEvent.ACTION_POINTER_DOWN:
-                if (!gStolen) gTracking = false; // dos dedos: no es la Lupa
+                if (!gStolen) stopTracking(); // dos dedos: no es la Lupa
                 return;
             case android.view.MotionEvent.ACTION_MOVE: {
                 if (!gTracking) return;
                 long dt = ev.getEventTime() - gDownTime;
                 float x = ev.getX(), y = ev.getY();
                 float dx = Math.abs(x - gx0), dy = y - gy0, ady = Math.abs(dy);
+                liveDx = dx;
+                liveDy = ady;
                 if (!gStolen) {
                     if (dt > STEAL_MS) {
-                        gTracking = false; // arrastre lento: no es el gesto
+                        stopTracking(); // arrastre lento: no es el gesto
                         return;
                     }
                     // Aun puede ser un clic (o el principio de otra cosa): se deja pasar.
@@ -1327,18 +1339,19 @@ public final class Daemon {
                     boolean upward = dy < 0;
                     // Hacia arriba no valen los que empiezan arriba del todo: ahi van los avisos flotantes.
                     if ((upward ? !gestureUp : !gestureDown) || (upward && gy0 < gHeight * 0.15f)) {
-                        gTracking = false;
+                        stopTracking();
                         return;
                     }
-                    // Primero la guarda (que ninguna app arranque), despues quitar el toque: si el
+                    // Primero el bloqueo (que ninguna app arranque), despues quitar el toque: si el
                     // launcher abre algo al recibir la cancelacion, ya no puede.
-                    guardStarts(5000);
+                    blockUntil = android.os.SystemClock.uptimeMillis() + 5000;
                     if (!pilfer()) {
-                        guardStarts(0);
-                        gTracking = false;
+                        blockUntil = 0;
+                        stopTracking();
                         return;
                     }
                     gStolen = true;
+                    log("gesto: toque quitado al launcher a los " + dt + " ms (" + (int) (ady * 100 / gHeight) + " % de recorrido)");
                 }
                 if (!gSent && ady >= gHeight * SHOW_FRACTION && ady >= dx * 1.5f) send(x, y, dt);
                 return;
@@ -1350,14 +1363,14 @@ public final class Daemon {
                     float x = ev.getX(), y = ev.getY();
                     if (Math.abs(y - gy0) >= gHeight * RELEASE_FRACTION && dt <= 600) send(x, y, dt);
                 }
-                // El launcher abre la app al soltar (o justo despues): la guarda dura un poco mas.
-                if (gStolen) guardStarts(GUARD_AFTER_UP_MS);
+                // El launcher abre la app al soltar (o justo despues): el bloqueo dura un poco mas.
+                fingerLifted();
                 gTracking = false;
                 if (homeShown) refreshFocus(500);
                 return;
             }
             case android.view.MotionEvent.ACTION_CANCEL:
-                if (gStolen) guardStarts(GUARD_AFTER_UP_MS);
+                fingerLifted();
                 gTracking = false;
                 if (homeShown) refreshFocus(500);
                 return;
@@ -1378,12 +1391,27 @@ public final class Daemon {
 
     private static final String CONTROLLER = "android.app.IActivityController";
     private static final long GUARD_AFTER_UP_MS = 700;
-    private static volatile long guardUntil;
+    /** Desplazamiento vertical (fraccion del alto) a partir del cual un toque ya no es un clic. */
+    private static final float DRAG_FRACTION = 0.015f;
+    /** Bloqueo seguro: el gesto ya se reconocio (y un momento tras soltar). */
+    private static volatile long blockUntil;
+    /** Hasta cuando sigue puesta la guarda (aunque no bloquee). */
+    private static volatile long guardKeepUntil;
     private static volatile boolean guardInstalled;
-    /** null = aun no se sabe si se puede usar; se mira una vez (ver guardAllowed). */
+    /** Dedo abajo en un posible gesto, y cuanto se ha desplazado: lo consulta la guarda. */
+    private static volatile boolean liveDown;
+    private static volatile float liveDx, liveDy;
+    private static volatile int liveHeight = 1;
+    /** null = aun no se sabe si se puede usar; se mira una vez (ver checkGuardAllowed). */
     private static volatile Boolean guardAllowed;
     private static Object guardProxy;
 
+    /**
+     * Vigilante de arranques. Android le pregunta por cada app que va a arrancar; mientras dura
+     * un posible gesto en el inicio, la respuesta depende del dedo: si ya se ha desplazado en
+     * vertical (no es un clic) o el gesto ya se reconocio, no se deja arrancar nada; si apenas se
+     * ha movido, es un toque normal y se deja. Cada consulta queda en el registro del puente.
+     */
     private static final Binder GUARD = new Binder() {
         @Override
         protected boolean onTransact(int code, Parcel data, Parcel reply, int flags) throws android.os.RemoteException {
@@ -1401,9 +1429,7 @@ public final class Daemon {
             if (m == 0) {
                 if (data.readInt() != 0) android.content.Intent.CREATOR.createFromParcel(data);
                 String pkg = data.readString();
-                boolean block = android.os.SystemClock.uptimeMillis() < guardUntil && !"com.smartdeck.app".equals(pkg);
-                if (block) System.out.println("smartdeck bridge: gesto de la Lupa: no se deja arrancar " + pkg);
-                allow = !block;
+                allow = !shouldBlock(pkg);
             }
             if (reply != null) {
                 reply.writeNoException();
@@ -1413,31 +1439,61 @@ public final class Daemon {
         }
     };
 
-    /** Bloquea los arranques de apps durante [ms] desde ahora (0 = quitar la guarda ya). */
-    private static void guardStarts(long ms) {
-        if (!guardAllowed()) return;
+    private static boolean shouldBlock(String pkg) {
+        if ("com.smartdeck.app".equals(pkg)) return false;
         long now = android.os.SystemClock.uptimeMillis();
-        guardUntil = ms <= 0 ? 0 : now + ms;
-        try {
-            if (ms > 0 && !guardInstalled) {
+        int h = Math.max(liveHeight, 1);
+        float dy = liveDy, dx = liveDx;
+        String why = null;
+        if (now < blockUntil) why = "gesto reconocido";
+        else if (liveDown && dy >= h * DRAG_FRACTION && dy >= dx * 1.5f) why = "el dedo se esta arrastrando";
+        log("arranque de " + pkg + ": " + (why != null ? "BLOQUEADO (" + why + ")" : "permitido")
+                + " · dedo " + (liveDown ? "abajo" : "arriba") + ", " + (int) (dy * 1000 / h) / 10f + " % en vertical");
+        return why != null;
+    }
+
+    private static void stopTracking() {
+        gTracking = false;
+        liveDown = false;
+    }
+
+    private static void fingerLifted() {
+        liveDown = false;
+        long now = android.os.SystemClock.uptimeMillis();
+        if (gStolen) blockUntil = now + GUARD_AFTER_UP_MS;
+        // Se deja un momento mas, permisiva, para anotar en el registro lo que arranque al soltar.
+        if (guardInstalled) guardKeep(GUARD_AFTER_UP_MS + 100);
+    }
+
+    /** Mantiene puesta la guarda [ms] desde ahora; se quita sola despues. */
+    private static void guardKeep(long ms) {
+        if (!guardAllowed()) return;
+        final long until = android.os.SystemClock.uptimeMillis() + ms;
+        guardKeepUntil = until;
+        if (!guardInstalled) {
+            try {
                 setController(guardProxy());
                 guardInstalled = true;
+            } catch (Throwable e) {
+                log("guarda de arranques: no se pudo poner (" + e + "); desactivada");
+                guardAllowed = false;
+                return;
             }
-        } catch (Throwable e) {
-            System.out.println("smartdeck bridge: guarda de arranques: " + e);
-            guardAllowed = false;
-            return;
         }
-        final long until = guardUntil;
         gestureWorker.schedule(() -> {
-            // Solo la quita la ultima programacion: si otro gesto la alargo, sigue.
-            if (guardUntil != until || !guardInstalled) return;
+            // Solo la quita la ultima programacion: si otro toque la alargo, sigue.
+            if (guardKeepUntil != until || !guardInstalled) return;
             try {
                 setController(null);
             } catch (Throwable ignored) {
             }
             guardInstalled = false;
-        }, Math.max(ms, 0) + 50, TimeUnit.MILLISECONDS);
+        }, ms + 50, TimeUnit.MILLISECONDS);
+    }
+
+    /** Linea del registro del puente con la hora del sistema, para seguir el orden de los hechos. */
+    private static void log(String text) {
+        System.out.println("smartdeck bridge [" + android.os.SystemClock.uptimeMillis() % 100000 + "] " + text);
     }
 
     private static Object guardProxy() throws Exception {

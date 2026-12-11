@@ -314,4 +314,7 @@
     <string name="debloat_not_ours">Fuera de la lista de debloat: puede venir así de fábrica</string>
     <string name="side_top">El monitor está arriba</string>
     <string name="side_bottom">El monitor está abajo</string>
+    <string name="bridge_log">Registro del puente</string>
+    <string name="bridge_log_sum">Lo que va haciendo el puente; útil para diagnosticar fallos</string>
+    <string name="bridge_log_refresh">Actualizar</string>
 </resources>

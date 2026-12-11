@@ -759,6 +759,8 @@ private fun stateOf(p: Proc): Int = when {
 @Composable
 fun SettingsScreen() {
     val context = LocalContext.current
+    var showLog by rememberSaveable { mutableStateOf(false) }
+    if (showLog) return BridgeLogPage(onBack = { showLog = false })
     Page(stringResource(R.string.tab_settings)) {
         item {
             Column(PageWidth) {
@@ -783,6 +785,11 @@ fun SettingsScreen() {
 
                 SmallTitle(stringResource(R.string.st_bridge))
                 BridgeCard()
+                Card(CardMargin) {
+                    NavItem(R.drawable.ic_set_bridge, Tint.Gray, stringResource(R.string.bridge_log), stringResource(R.string.bridge_log_sum)) {
+                        showLog = true
+                    }
+                }
 
                 SmallTitle(stringResource(R.string.st_hotkeys))
                 Card(CardMargin) {
@@ -935,5 +942,41 @@ private fun BridgeCard() {
             }
         }
         Paragraph(stringResource(R.string.bridge_info))
+    }
+}
+
+/**
+ * Ultimas lineas del registro del puente, para diagnosticar sin PC: basta una captura. Ahi
+ * quedan, por ejemplo, el monitor de gestos y cada app que intenta arrancar durante el gesto
+ * de la Lupa.
+ */
+@Composable
+private fun BridgeLogPage(onBack: () -> Unit) {
+    var tick by remember { mutableIntStateOf(0) }
+    var text by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(tick, Bridge.connected) {
+        text = withContext(Dispatchers.IO) {
+            Bridge.exec("tail -n 120 /data/local/tmp/smartdeck-bridge.log", 5000)
+        }
+    }
+    Page(stringResource(R.string.bridge_log), onBack = onBack) {
+        item {
+            Column(PageWidth) {
+                Card(CardMargin.padding(top = 12.dp)) {
+                    NavItem(R.drawable.ic_set_refresh, Tint.Blue, stringResource(R.string.bridge_log_refresh)) { tick++ }
+                }
+                Card(CardMargin) {
+                    Text(
+                        text?.takeIf { it.isNotBlank() } ?: stringResource(
+                            if (Bridge.connected) R.string.debloat_loading else R.string.needs_bridge,
+                        ),
+                        modifier = Modifier.padding(14.dp),
+                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                        fontSize = androidx.compose.ui.unit.TextUnit(11f, androidx.compose.ui.unit.TextUnitType.Sp),
+                        lineHeight = androidx.compose.ui.unit.TextUnit(15f, androidx.compose.ui.unit.TextUnitType.Sp),
+                    )
+                }
+            }
+        }
     }
 }
