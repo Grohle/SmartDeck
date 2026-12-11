@@ -140,6 +140,50 @@ object Dex {
     private var launches = 0
     private var lastRoute = 0L
 
+    /**
+     * Cola propia para lo que el usuario nota al momento (cerrar una ventana, llevar el raton de
+     * una pantalla a otra): la general de la app (App.io) puede estar ocupada cargando iconos o
+     * consultando ventanas, y eso se notaba como un retraso de segundos.
+     */
+    private val fast = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+        Thread(r, "smartdeck-rapido").apply { isDaemon = true }
+    }
+
+    fun quick(block: () -> Unit) = fast.execute(block)
+
+    /** Pantallas externas que el usuario puso a duplicar la tablet. Observable desde Compose. */
+    val mirrored = mutableStateListOf<Int>()
+
+    /**
+     * Boton "salir" de la barra de tareas. En el escritorio virtual, vuelve a la tablet normal.
+     * En un monitor, lo pone a duplicar la tablet: raton y teclado vuelven a la tablet, sus
+     * ventanas pasan a la tablet y se quita el escritorio de esa pantalla; una pantalla externa
+     * sin contenido propio la rellena Android duplicando la tablet.
+     */
+    fun exitDesktop(displayId: Int) {
+        pointerTo(false, force = true)
+        if (displayId == virtualId) {
+            DexHostActivity.exit()
+            return
+        }
+        main.post {
+            if (displayId !in mirrored) mirrored.add(displayId)
+            bars.remove(displayId)?.detach()
+            sync()
+        }
+        quick {
+            for (w in Windows.all().orEmpty().filter { it.display == displayId }) {
+                if (w.isDesktop) Windows.close(w) else Windows.moveToDisplay(w, Display.DEFAULT_DISPLAY)
+            }
+        }
+    }
+
+    /** Vuelve a poner el escritorio en los monitores que estaban duplicando la tablet. */
+    fun resumeDesktops() = main.post {
+        mirrored.clear()
+        sync()
+    }
+
     /** Ids de las pantallas externas con escritorio. Observable desde Compose. */
     val displays = mutableStateListOf<Int>()
 
@@ -259,7 +303,10 @@ object Dex {
         val dm = app.getSystemService(DisplayManager::class.java)
         val canDraw = Settings.canDrawOverlays(app)
         val all = dm.displays
-        val now = if (enabled && canDraw) all.filter { isExternal(it) } else emptyList()
+        // Las que el usuario paso a duplicar (ver exitDesktop) se quedan sin escritorio hasta que
+        // se desconecten o se vuelva a pedir.
+        mirrored.retainAll(all.map { it.displayId }.toSet())
+        val now = if (enabled && canDraw) all.filter { isExternal(it) && it.displayId !in mirrored } else emptyList()
         val ids = now.map { it.displayId }.toSet()
         val seen = all.joinToString { d ->
             val size = android.graphics.Point().also { @Suppress("DEPRECATION") d.getRealSize(it) }
@@ -290,7 +337,7 @@ object Dex {
             // Sin monitor, ningun dispositivo de entrada debe quedar apuntando a una pantalla que ya no existe.
             removeTabletEdge()
             Touchpad.hide()
-            if (pointerOnExternal || Bridge.isAlive) App.io.execute { routePointer(false, force = true) }
+            if (pointerOnExternal || Bridge.isAlive) pointerTo(false, force = true)
         } else {
             addTabletEdge()
         }
@@ -484,15 +531,16 @@ object Dex {
      * panel tactil y los teclados fisicos: todos escriben donde este el puntero. Bloquea: fuera
      * del hilo principal. Devuelve un texto si no se pudo.
      */
-    fun routePointer(toExternal: Boolean, force: Boolean = false): String? {
+    fun routePointer(toExternal: Boolean, force: Boolean = false, displayId: Int? = null): String? {
         if (!Bridge.isAlive) return "El puente no está en marcha"
         val target = if (toExternal) {
-            val bar = primary() ?: return "No hay pantalla externa"
+            // La pantalla pedida, o la del escritorio virtual si esta a la vista, o el primer monitor.
+            val bar = displayId?.let { bars[it] } ?: bars[virtualId] ?: primary() ?: return "No hay pantalla externa"
             bar.uniqueId ?: uniqueId(bar.display.displayId)?.also { bar.uniqueId = it } ?: return "No se pudo identificar la pantalla"
         } else {
             ""
         }
-        if (!force && toExternal == pointerOnExternal) return null
+        if (!force && toExternal == pointerOnExternal && target == routedTo) return null
         var error: String? = null
         for (d in physicalPointers()) {
             Bridge.associate(false, d.descriptor, target)?.let { error = it }
@@ -504,10 +552,20 @@ object Dex {
             Bridge.associate(false, d.descriptor, target)?.let { error = it }
         }
         pointerOnExternal = toExternal && error == null
+        routedTo = if (pointerOnExternal) target else ""
         return error
     }
 
-    fun togglePointer() = App.io.execute { routePointer(!pointerOnExternal) }
+    /** uniqueId de la pantalla a la que apuntan ahora raton y teclado ("" = la tablet). */
+    @Volatile
+    private var routedTo = ""
+
+    /** Lleva raton y teclado a la otra pantalla (o a [displayId]); por la cola rapida. */
+    fun togglePointer(displayId: Int? = null) = quick { routePointer(!pointerOnExternal, displayId = displayId) }
+
+    /** Raton y teclado a la tablet (o a la pantalla [displayId]); por la cola rapida. */
+    fun pointerTo(toExternal: Boolean, displayId: Int? = null, force: Boolean = false) =
+        quick { routePointer(toExternal, force, displayId) }
 
     /** El raton toco el borde: pasa a la otra pantalla. Con rebote para que no oscile. */
     internal fun edgeHit(event: MotionEvent, toExternal: Boolean) {
@@ -516,7 +574,7 @@ object Dex {
         val now = System.currentTimeMillis()
         if (now - lastRoute < 900) return
         lastRoute = now
-        App.io.execute { routePointer(toExternal) }
+        pointerTo(toExternal)
     }
 
     /**
@@ -538,15 +596,18 @@ object Dex {
     }
 
     /**
-     * Arriba o abajo, el puente vigila el puntero en la tablet (su monitor de gestos lo recibe
-     * por encima de las barras del sistema) y avisa al llegar al borde. A los lados basta la franja.
+     * El puente vigila tambien el puntero en la tablet (su monitor de gestos lo recibe por encima
+     * de las barras del sistema y de cualquier capa) y avisa al llegar al borde del monitor.
      */
     internal fun bridgeEdge() {
+        // Los cuatro lados: a los lados HyperOS tambien pone cosas suyas (el dock flotante) que
+        // pueden quedarse el raton antes de que llegue a la franja.
         val side = when {
             tabletEdge == null && displays.isEmpty() -> "none"
             monitorSide == Side.TOP -> "top"
             monitorSide == Side.BOTTOM -> "bottom"
-            else -> "none"
+            monitorSide == Side.LEFT -> "left"
+            else -> "right"
         }
         App.io.execute { Bridge.wm("edge $side") }
     }
@@ -557,7 +618,7 @@ object Dex {
         val now = System.currentTimeMillis()
         if (now - lastRoute < 900) return
         lastRoute = now
-        App.io.execute { routePointer(true) }
+        pointerTo(true)
     }
 
     private fun removeTabletEdge() {

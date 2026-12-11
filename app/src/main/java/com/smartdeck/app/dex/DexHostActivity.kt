@@ -58,6 +58,7 @@ class DexHostActivity : ComponentActivity(), SurfaceHolder.Callback {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        current = java.lang.ref.WeakReference(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         view = SurfaceView(this).also {
             it.holder.addCallback(this)
@@ -164,7 +165,7 @@ class DexHostActivity : ComponentActivity(), SurfaceHolder.Callback {
             // La barra de la pantalla nueva se monta al momento siguiente: se espera un poco
             // antes de llevarle el raton fisico, o no la encuentra y no lo mueve.
             Thread.sleep(600)
-            Dex.routePointer(true)
+            if (visible) Dex.pointerTo(true, newId)
         }
     }
 
@@ -185,10 +186,34 @@ class DexHostActivity : ComponentActivity(), SurfaceHolder.Callback {
         super.onPause()
     }
 
+    /** El escritorio virtual esta a la vista: raton y teclado son suyos. */
+    @Volatile
+    private var visible = false
+
+    override fun onStart() {
+        super.onStart()
+        visible = true
+        val id = displayId
+        if (id >= 0) Dex.pointerTo(true, id)
+    }
+
+    /**
+     * Al salir del escritorio virtual (a otra app, al inicio o apagando la pantalla) raton y
+     * teclado vuelven a la tablet en el acto, sin esperar a que la pantalla virtual se suelte.
+     */
+    override fun onStop() {
+        visible = false
+        if (displayId >= 0) Dex.pointerTo(false, force = true)
+        super.onStop()
+    }
+
     override fun onDestroy() {
+        if (current?.get() === this) current = null
         val id = displayId
         if (id >= 0) {
             if (Dex.virtualId == id) Dex.virtualId = -1
+            // Lo primero, la entrada a la tablet; mover las apps y soltar la pantalla va despues.
+            Dex.pointerTo(false, force = true)
             App.io.execute {
                 // Las apps vuelven a la tablet en vez de morir con la pantalla.
                 Windows.all().orEmpty().filter { it.display == id }.forEach { Windows.moveToDisplay(it, 0) }
@@ -201,4 +226,13 @@ class DexHostActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     private fun toast(text: String) =
         Toast.makeText(applicationContext, text, Toast.LENGTH_LONG).show()
+
+    companion object {
+        private var current: java.lang.ref.WeakReference<DexHostActivity>? = null
+
+        /** Sale del escritorio virtual a la tablet normal (boton de la barra de tareas). */
+        fun exit() {
+            current?.get()?.let { a -> a.runOnUiThread { a.finish() } }
+        }
+    }
 }

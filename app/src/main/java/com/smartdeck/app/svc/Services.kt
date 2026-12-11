@@ -121,3 +121,27 @@ class DesktopTile : TileService() {
         refresh()
     }
 }
+
+/**
+ * Raton y teclado al monitor (o de vuelta a la tablet) desde el centro de control: la forma de
+ * llegar al monitor con el dedo cuando el puntero esta en la tablet.
+ */
+class PointerTile : TileService() {
+    override fun onStartListening() = refresh()
+
+    private fun refresh() {
+        qsTile?.apply {
+            state = when {
+                com.smartdeck.app.dex.Dex.displays.isEmpty() -> Tile.STATE_UNAVAILABLE
+                com.smartdeck.app.dex.Dex.pointerOnExternal -> Tile.STATE_ACTIVE
+                else -> Tile.STATE_INACTIVE
+            }
+            updateTile()
+        }
+    }
+
+    override fun onClick() {
+        com.smartdeck.app.dex.Dex.togglePointer()
+        android.os.Handler(mainLooper).postDelayed({ refresh() }, 600)
+    }
+}

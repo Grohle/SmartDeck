@@ -317,4 +317,6 @@
     <string name="bridge_log">Bridge log</string>
     <string name="bridge_log_sum">What the bridge is doing; useful to diagnose problems</string>
     <string name="bridge_log_refresh">Refresh</string>
+    <string name="resume_desktop">Put the desktop back on the monitor</string>
+    <string name="resume_desktop_sum">It is mirroring the tablet now</string>
 </resources>

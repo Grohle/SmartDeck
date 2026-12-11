@@ -317,4 +317,6 @@
     <string name="bridge_log">Registro del puente</string>
     <string name="bridge_log_sum">Lo que va haciendo el puente; útil para diagnosticar fallos</string>
     <string name="bridge_log_refresh">Actualizar</string>
+    <string name="resume_desktop">Volver a poner el escritorio en el monitor</string>
+    <string name="resume_desktop_sum">Ahora está duplicando la tablet</string>
 </resources>

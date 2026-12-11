@@ -218,6 +218,8 @@ public final class Daemon {
                     String action = null;
                     if (!ctrl) {
                         if (key.equals("KEY_SPACE")) action = "lupa";
+                        // Alt + º (la tecla de debajo de Esc): raton y teclado a la otra pantalla.
+                        else if (key.equals("KEY_GRAVE")) action = "pointer";
                     } else {
                         switch (key) {
                             case "KEY_T": action = "tile"; break;
@@ -505,12 +507,22 @@ public final class Daemon {
                 return start(a[1], Integer.parseInt(a[2]), r);
             }
             int id = Integer.parseInt(a[1]);
+            Object task = null;
+            for (Object r : roots) if (r.getClass().getField("taskId").getInt(r) == id) task = r;
             if (a[0].equals("close")) {
+                // Primero se oculta (desaparece en el acto) y despues se cierra: si no, en una
+                // pantalla de escritorio la animacion de cierre deja su contenido unos segundos.
+                if (task != null) {
+                    try {
+                        Object hide = WCT.getConstructor().newInstance();
+                        WCT.getMethod("setHidden", TOKEN, boolean.class).invoke(hide, token(task), true);
+                        apply(hide);
+                    } catch (Throwable ignored) {
+                    }
+                }
                 atm.getClass().getMethod("removeTask", int.class).invoke(atm, id);
                 return "ok";
             }
-            Object task = null;
-            for (Object r : roots) if (r.getClass().getField("taskId").getInt(r) == id) task = r;
             if (task == null) return "ERR no existe la tarea " + id;
             Object token = token(task);
             int display = task.getClass().getField("displayId").getInt(task);
@@ -1229,10 +1241,10 @@ public final class Daemon {
 
     // ------------------------------------------------------------------ borde de la tablet (raton)
 
-    /** Borde de la tablet que lleva al monitor y que vigila el puente: 0 ninguno, 1 arriba, 2 abajo. */
+    /** Borde de la tablet que lleva al monitor y que vigila el puente: 0 ninguno, 1 arriba, 2 abajo, 3 izquierda, 4 derecha. */
     private static volatile int edgeSide;
     private static long lastEdgeHit, edgeSizeAt;
-    private static int edgeHeight = 1;
+    private static int edgeHeight = 1, edgeWidth = 1;
 
     /**
      * "edge top|bottom|none". Arriba y abajo de la tablet estan la barra de estado y la de gestos,
@@ -1240,7 +1252,8 @@ public final class Daemon {
      * gestos, en cambio, recibe el puntero de toda la pantalla.
      */
     private static String edgeConfig(String[] a) {
-        edgeSide = a.length < 2 ? 0 : a[1].equals("top") ? 1 : a[1].equals("bottom") ? 2 : 0;
+        String side = a.length < 2 ? "" : a[1];
+        edgeSide = side.equals("top") ? 1 : side.equals("bottom") ? 2 : side.equals("left") ? 3 : side.equals("right") ? 4 : 0;
         synchronized (Daemon.class) {
             if (!monitorStarted) {
                 monitorStarted = true;
@@ -1263,14 +1276,21 @@ public final class Daemon {
         if (action != android.view.MotionEvent.ACTION_HOVER_MOVE && action != android.view.MotionEvent.ACTION_MOVE) return true;
         android.view.InputDevice dev = ev.getDevice();
         if (dev != null && dev.getName() != null && dev.getName().contains("SmartDeck")) return true; // el panel tactil propio
-        float y = ev.getY();
+        float x = ev.getX(), y = ev.getY();
         long t = android.os.SystemClock.uptimeMillis();
         if (t - edgeSizeAt > 2000) { // el tamano cambia al girar; no hace falta mirarlo en cada evento
-            edgeHeight = displaySize()[1];
+            int[] size = displaySize();
+            edgeWidth = size[0];
+            edgeHeight = size[1];
             edgeSizeAt = t;
         }
-        int h = edgeHeight;
-        boolean hit = side == 1 ? y <= 1f : y >= h - 2f;
+        boolean hit;
+        switch (side) {
+            case 1: hit = y <= 1f; break;
+            case 2: hit = y >= edgeHeight - 2f; break;
+            case 3: hit = x <= 1f; break;
+            default: hit = x >= edgeWidth - 2f; break;
+        }
         if (!hit) return true;
         long now = android.os.SystemClock.uptimeMillis();
         if (now - lastEdgeHit < 900) return true;

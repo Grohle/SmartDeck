@@ -69,6 +69,8 @@ import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.window.Popup
+import com.smartdeck.app.R
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -384,6 +386,16 @@ class Taskbar(private val app: Context, val display: Display) {
         placeGrip(if (top != null && top.taskId in keep && !Windows.isMaximized(app, top)) top else null)
     }
 
+    /**
+     * Cierra una ventana sin esperas: su barra de titulo y el tirador se quitan en el acto, y la
+     * orden va por la cola rapida de Dex, no detras de lo que este haciendo la app.
+     */
+    private fun closeWindow(w: Win) {
+        captions.remove(w.taskId)?.overlay?.detach()
+        placeGrip(null)
+        Dex.quick { Windows.close(w) }
+    }
+
     private fun removeCaptions() {
         captions.values.forEach { it.overlay.detach() }
         captions.clear()
@@ -550,7 +562,7 @@ class Taskbar(private val app: Context, val display: Display) {
             )
             CaptionButton("–") { val cur = c.win.value; io { Windows.minimize(cur) } }
             CaptionButton("▢") { val cur = c.win.value; io { Windows.toggleMaximize(app, cur) } }
-            CaptionButton("✕", danger = true) { val cur = c.win.value; io { Windows.close(cur) } }
+            CaptionButton("✕", danger = true) { closeWindow(c.win.value) }
             Spacer(Modifier.width(4.dp))
         }
     }
@@ -735,6 +747,15 @@ class Taskbar(private val app: Context, val display: Display) {
                 for (e in extra) BarApp(e, wins.firstOrNull { it.pkg == e.pkg })
             }
             Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically) {
+                // Raton y teclado a la tablet, a un clic (y Alt + º desde el teclado).
+                BarIconButton(R.drawable.ic_dex_tablet, "Ratón y teclado a la tablet") { Dex.pointerTo(false, force = true) }
+                // Salir: del escritorio virtual a la tablet; un monitor pasa a duplicar la tablet.
+                val virtual = display.displayId == Dex.virtualId
+                BarIconButton(
+                    if (virtual) R.drawable.ic_dex_exit else R.drawable.ic_dex_mirror,
+                    if (virtual) "Salir del escritorio" else "Duplicar la tablet en este monitor",
+                ) { Dex.exitDesktop(display.displayId) }
+                Separator()
                 // Bandeja: Wi-Fi, sonido y bateria. Un clic abre su panel.
                 Row(
                     Modifier.clip(RoundedCornerShape(10.dp))
@@ -775,6 +796,54 @@ class Taskbar(private val app: Context, val display: Display) {
         Spacer(Modifier.width(6.dp))
         Box(Modifier.width(1.dp).height(24.dp).background(Line))
         Spacer(Modifier.width(6.dp))
+    }
+
+    /**
+     * Boton de icono de la barra, con su nombre en un globo al pasar el raton por encima (y al
+     * mantenerlo pulsado con el dedo).
+     */
+    @OptIn(ExperimentalFoundationApi::class)
+    @Composable
+    private fun BarIconButton(icon: Int, label: String, onClick: () -> Unit) {
+        var hover by remember { mutableStateOf(false) }
+        Box(contentAlignment = Alignment.Center) {
+            Box(
+                Modifier.size(40.dp).clip(RoundedCornerShape(10.dp))
+                    .background(if (hover) Color(0x24FFFFFF) else Color.Transparent)
+                    .pointerInput(Unit) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                val e = awaitPointerEvent()
+                                when (e.type) {
+                                    androidx.compose.ui.input.pointer.PointerEventType.Enter -> hover = true
+                                    androidx.compose.ui.input.pointer.PointerEventType.Exit -> hover = false
+                                }
+                            }
+                        }
+                    }
+                    .combinedClickable(onClick = { hover = false; onClick() }, onLongClick = { hover = true }),
+                contentAlignment = Alignment.Center,
+            ) {
+                Image(
+                    androidx.compose.ui.res.painterResource(icon), label, Modifier.size(20.dp),
+                    colorFilter = ColorFilter.tint(TextMain),
+                )
+            }
+            if (hover) {
+                // El globo va hacia dentro de la pantalla: encima si la barra esta abajo, debajo si esta arriba.
+                Popup(
+                    alignment = if (DexPrefs.barOnTop) Alignment.BottomCenter else Alignment.TopCenter,
+                    offset = androidx.compose.ui.unit.IntOffset(0, if (DexPrefs.barOnTop) 56 else -56),
+                ) {
+                    BasicText(
+                        label,
+                        Modifier.clip(RoundedCornerShape(8.dp)).background(PanelColor).border(1.dp, Line, RoundedCornerShape(8.dp))
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        style = TextStyle(color = TextMain, fontSize = 12.sp),
+                    )
+                }
+            }
+        }
     }
 
     @Composable
@@ -965,7 +1034,7 @@ class Taskbar(private val app: Context, val display: Display) {
                 MenuItem("Enviar a la tablet") { io { Windows.moveToDisplay(w, Display.DEFAULT_DISPLAY) } }
             }
             MenuItem(if (DexPrefs.isPinned(e)) "Desanclar de la barra" else "Anclar a la barra") { DexPrefs.togglePin(e) }
-            if (w != null) MenuItem("Cerrar", danger = true) { io { Windows.close(w) } }
+            if (w != null) MenuItem("Cerrar", danger = true) { closeWindow(w) }
         }
     }
 
@@ -982,12 +1051,17 @@ class Taskbar(private val app: Context, val display: Display) {
             MenuItem("Cuadrícula 2×2") { Actions.tile(app, Layout.GRID4, id) }
             MenuItem("Mostrar el escritorio") { io { Windows.showDesktop(id) } }
             MenuTitle("Entrada")
-            MenuItem(if (Dex.pointerOnExternal) "Devolver el ratón a la tablet" else "Traer el ratón a esta pantalla") { Dex.togglePointer() }
+            MenuItem(if (Dex.pointerOnExternal) "Ratón y teclado a la tablet  (Alt + º)" else "Ratón y teclado a esta pantalla  (Alt + º)") {
+                Dex.togglePointer(id)
+            }
             MenuItem("Panel táctil en la tablet") { Touchpad.toggle(app) }
             MenuTitle("Escritorio")
             MenuItem("Cambiar de fondo") { DexPrefs.wallpaper = (DexPrefs.wallpaper + 1) % Wallpapers.presets.size }
             MenuItem("Ajustes de SmartDeck (en la tablet)") {
                 app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+            MenuItem(if (id == Dex.virtualId) "Salir del escritorio" else "Duplicar la tablet en este monitor", danger = true) {
+                Dex.exitDesktop(id)
             }
         }
     }

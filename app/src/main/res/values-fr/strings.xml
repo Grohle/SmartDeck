@@ -317,4 +317,6 @@
     <string name="bridge_log">Journal du pont</string>
     <string name="bridge_log_sum">Ce que fait le pont ; utile pour diagnostiquer</string>
     <string name="bridge_log_refresh">Actualiser</string>
+    <string name="resume_desktop">Remettre le bureau sur le moniteur</string>
+    <string name="resume_desktop_sum">Il duplique la tablette en ce moment</string>
 </resources>

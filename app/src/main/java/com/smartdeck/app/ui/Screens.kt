@@ -363,6 +363,12 @@ fun DeckScreen(onOpenSettings: () -> Unit = {}) {
                         if (Dex.displays.isEmpty()) stringResource(R.string.displays_none)
                         else Dex.displays.size.toString(),
                     )
+                    if (Dex.mirrored.isNotEmpty()) {
+                        // Monitores que se pusieron a duplicar desde su barra de tareas.
+                        NavItem(R.drawable.ic_set_monitor, Tint.Green, stringResource(R.string.resume_desktop), stringResource(R.string.resume_desktop_sum)) {
+                            Dex.resumeDesktops()
+                        }
+                    }
                     NavItem(R.drawable.ic_set_cast, Tint.Teal, stringResource(R.string.cast_connect), stringResource(R.string.cast_connect_sum)) {
                         try {
                             context.startActivity(Intent(android.provider.Settings.ACTION_CAST_SETTINGS))
@@ -799,7 +805,7 @@ fun SettingsScreen() {
                     ValueRow(stringResource(R.string.hk_half), "Ctrl + Alt + ← / →")
                     ValueRow(stringResource(R.string.hk_column), "Ctrl + Alt + 1 / 2 / 3")
                     ValueRow(stringResource(R.string.hk_max), "Ctrl + Alt + ↑")
-                    ValueRow(stringResource(R.string.hk_pointer), "Ctrl + Alt + M")
+                    ValueRow(stringResource(R.string.hk_pointer), "Alt + º  ·  Ctrl + Alt + M")
                     ValueRow(stringResource(R.string.hk_panel), "Ctrl + Alt + P")
                     ValueRow(stringResource(R.string.hk_desktop), "Ctrl + Alt + D")
                     ValueRow(stringResource(R.string.hk_minimize), "Ctrl + Alt + ↓")
