@@ -277,4 +277,39 @@
     <string name="root_denied">Root denied or unavailable</string>
     <string name="root_checking">Requesting root…</string>
     <string name="retry">Try again</string>
+
+    <!-- Panel de debloat -->
+    <string name="tab_debloat">Debloat</string>
+    <string name="debloat_intro">System apps and services that were removed or disabled. Nothing was deleted: the APK is still in the system and can be brought back as it was. On = active, as it came from the factory.</string>
+    <string name="st_debloat_apps">Removed and disabled</string>
+    <string name="debloat_restore_all">Restore everything</string>
+    <string name="debloat_restore_all_sum">Reinstalls or re-enables the %1$d missing ones</string>
+    <string name="debloat_state_removed">Removed for your user</string>
+    <string name="debloat_state_disabled">Disabled</string>
+    <string name="debloat_state_active">Active</string>
+    <string name="debloat_working">Applying…</string>
+    <string name="debloat_needs_bridge">The bridge is needed to see and change system packages</string>
+    <string name="debloat_loading">Reading system packages…</string>
+    <string name="debloat_empty">No system package is missing or disabled</string>
+    <string name="st_debloat_settings">Telemetry settings</string>
+    <string name="tel_upload_apk">Send APKs to Xiaomi for scanning</string>
+    <string name="tel_ads">Personalised ads</string>
+    <string name="tel_multiwindow">Multi-window suggestions</string>
+    <string name="tel_sum">On = as it came from the factory</string>
+    <string name="db_qcc">Qualcomm telemetry (QCC)</string>
+    <string name="db_mainline_telemetry">Google telemetry module</string>
+    <string name="db_adservices">Google ad services</string>
+    <string name="db_odp">On-device ad personalisation</string>
+    <string name="db_federated">Federated compute (ads and personalisation)</string>
+    <string name="db_barrage">Floating notifications in games</string>
+    <string name="db_soter">Tencent biometrics (WeChat Pay)</string>
+    <string name="db_ifaa">IFAA biometrics (Alipay)</string>
+    <string name="db_kryten">Carrier provisioning</string>
+    <string name="db_o2">O2 carrier service</string>
+    <string name="db_vsim">Xiaomi virtual SIM</string>
+    <string name="db_partnerbookmarks">Partner bookmarks</string>
+    <string name="db_bookmarkprovider">Legacy bookmark provider</string>
+    <string name="db_ltebc">Qualcomm LTE broadcast</string>
+    <string name="db_crossdevice">Phone Link (cross-device service)</string>
+    <string name="debloat_not_ours">Not in the debloat list: it may come like this from the factory</string>
 </resources>

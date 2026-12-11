@@ -39,7 +39,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             MiuixTheme(colors = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
                 var tab by rememberSaveable { mutableIntStateOf(0) }
-                if (tab > 2) tab = 2
+                if (tab > 3) tab = 3
                 // Los desplegables y dialogos de miuix registran aqui su "atras"; sin esto se cierran con error.
                 val navOwner = remember {
                     object : NavigationEventDispatcherOwner {
@@ -52,14 +52,16 @@ class MainActivity : ComponentActivity() {
                         NavigationBar {
                             NavigationBarItem(tab == 0, { tab = 0 }, ImageVector.vectorResource(R.drawable.ic_set_deck), stringResource(R.string.tab_deck))
                             NavigationBarItem(tab == 1, { tab = 1 }, ImageVector.vectorResource(R.drawable.ic_set_search), stringResource(R.string.app_lupa))
-                            NavigationBarItem(tab == 2, { tab = 2 }, ImageVector.vectorResource(R.drawable.ic_set_settings), stringResource(R.string.tab_settings))
+                            NavigationBarItem(tab == 2, { tab = 2 }, ImageVector.vectorResource(R.drawable.ic_set_debloat), stringResource(R.string.tab_debloat))
+                            NavigationBarItem(tab == 3, { tab = 3 }, ImageVector.vectorResource(R.drawable.ic_set_settings), stringResource(R.string.tab_settings))
                         }
                     },
                 ) { padding: PaddingValues ->
                     Box(Modifier.fillMaxSize().padding(bottom = padding.calculateBottomPadding())) {
                         when (tab) {
-                            0 -> DeckScreen(onOpenSettings = { tab = 2 })
+                            0 -> DeckScreen(onOpenSettings = { tab = 3 })
                             1 -> LupaScreen()
+                            2 -> DebloatScreen()
                             else -> SettingsScreen()
                         }
                     }

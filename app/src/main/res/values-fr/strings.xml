@@ -277,4 +277,39 @@
     <string name="root_denied">Root refusé ou indisponible</string>
     <string name="root_checking">Demande de root…</string>
     <string name="retry">Réessayer</string>
+
+    <!-- Panel de debloat -->
+    <string name="tab_debloat">Debloat</string>
+    <string name="debloat_intro">Apps et services système retirés ou désactivés. Rien n’a été supprimé : l’APK reste dans le système et peut être rétabli tel quel. Activé = actif, comme d’origine.</string>
+    <string name="st_debloat_apps">Retirés et désactivés</string>
+    <string name="debloat_restore_all">Tout rétablir</string>
+    <string name="debloat_restore_all_sum">Réinstalle ou réactive les %1$d manquants</string>
+    <string name="debloat_state_removed">Retirée pour votre utilisateur</string>
+    <string name="debloat_state_disabled">Désactivée</string>
+    <string name="debloat_state_active">Active</string>
+    <string name="debloat_working">Application…</string>
+    <string name="debloat_needs_bridge">Le pont est nécessaire pour voir et modifier les paquets système</string>
+    <string name="debloat_loading">Lecture des paquets système…</string>
+    <string name="debloat_empty">Aucun paquet système manquant ou désactivé</string>
+    <string name="st_debloat_settings">Réglages de télémétrie</string>
+    <string name="tel_upload_apk">Envoyer les APK à Xiaomi pour analyse</string>
+    <string name="tel_ads">Annonces personnalisées</string>
+    <string name="tel_multiwindow">Suggestions multifenêtre</string>
+    <string name="tel_sum">Activé = comme d’origine</string>
+    <string name="db_qcc">Télémétrie Qualcomm (QCC)</string>
+    <string name="db_mainline_telemetry">Module de télémétrie Google</string>
+    <string name="db_adservices">Services publicitaires Google</string>
+    <string name="db_odp">Personnalisation des annonces sur l’appareil</string>
+    <string name="db_federated">Calcul fédéré (annonces et personnalisation)</string>
+    <string name="db_barrage">Notifications flottantes en jeu</string>
+    <string name="db_soter">Biométrie Tencent (WeChat Pay)</string>
+    <string name="db_ifaa">Biométrie IFAA (Alipay)</string>
+    <string name="db_kryten">Provisionnement opérateur</string>
+    <string name="db_o2">Service opérateur O2</string>
+    <string name="db_vsim">SIM virtuelle Xiaomi</string>
+    <string name="db_partnerbookmarks">Favoris partenaires</string>
+    <string name="db_bookmarkprovider">Ancien fournisseur de favoris</string>
+    <string name="db_ltebc">Diffusion LTE Qualcomm</string>
+    <string name="db_crossdevice">Lien avec Windows (service multi-appareils)</string>
+    <string name="debloat_not_ours">Hors de la liste de debloat : peut-être ainsi d’origine</string>
 </resources>
