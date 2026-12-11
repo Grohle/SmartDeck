@@ -41,7 +41,9 @@ object Updater {
         say(app, "Buscando actualizaciones…")
         val latest = latest() ?: return@execute say(app, "No se pudo consultar GitHub (¿sin conexión?)")
         val installed = current(app)
-        if (compare(installed, latest.first) >= 0) return@execute say(app, "Ya tienes la última: $installed")
+        // Distinta version = actualizar. Vale tambien para saltos como el de la 1.0 previa a esta
+        // numeracion (Android siempre exige que el versionCode no baje, y aqui nunca baja).
+        if (latest.first == installed) return@execute say(app, "Ya tienes la última: $installed")
         say(app, "Descargando ${latest.first}…")
         val file = download(latest.second, File(app.cacheDir, "smartdeck-${latest.first}.apk"))
             ?: return@execute say(app, "No se pudo descargar la APK")
@@ -80,20 +82,6 @@ object Updater {
         tag to apk
     } catch (_: Exception) {
         null
-    }
-
-    /** Compara versiones al estilo "0.1.0" (-1 si [a] es menor). Ante duda, distinta. */
-    private fun compare(a: String, b: String): Int = try {
-        val pa = a.split('.').map { it.toInt() }
-        val pb = b.split('.').map { it.toInt() }
-        for (i in 0 until maxOf(pa.size, pb.size)) {
-            val x = pa.getOrElse(i) { 0 }
-            val y = pb.getOrElse(i) { 0 }
-            if (x != y) return x.compareTo(y)
-        }
-        0
-    } catch (_: Exception) {
-        if (a == b) 0 else -1
     }
 
     private fun download(url: String, target: File): File? = try {
