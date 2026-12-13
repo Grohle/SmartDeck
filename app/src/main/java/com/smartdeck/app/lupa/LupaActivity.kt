@@ -72,7 +72,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -311,12 +313,15 @@ class LupaHostActivity : ComponentActivity() {
 }
 
 private class Palette(dark: Boolean) {
-    val panel = if (dark) Color(0xF01E1E20) else Color(0xF2F4F4F7)
-    val field = if (dark) Color(0x14FFFFFF) else Color(0x0F000000)
-    val line = if (dark) Color(0x24FFFFFF) else Color(0x1F000000)
+    // Cristal: tinte translucido sobre el fondo ya desenfocado.
+    val panel = if (dark) Color(0x6B1C1C1E) else Color(0x80F7F7FA)
+    val field = if (dark) Color(0x1FFFFFFF) else Color(0x66FFFFFF)
+    val line = if (dark) Color(0x1FFFFFFF) else Color(0x17000000)
+    val scrim = if (dark) Color(0x4D000000) else Color(0x14000000)
+    val shadow = if (dark) 0.30f else 0.14f
     val text = if (dark) Color(0xFFF5F5F7) else Color(0xFF1C1C1E)
     val dim = if (dark) Color(0x99EBEBF5) else Color(0x993C3C43)
-    val select = if (dark) Color(0x24FFFFFF) else Color(0x14000000)
+    val select = if (dark) Color(0x24FFFFFF) else Color(0x73FFFFFF)
     val accent = Color(0xFF0A84FF)
 }
 
@@ -415,6 +420,9 @@ internal fun LupaScreen(
     }
     LaunchedEffect(Unit) { snapshotFlow { appearAnim.value }.collect { onProgress(it) } }
     val appear = appearAnim.value
+    // Luz del cristal: sigue la inclinacion y, al aparecer, barre el borde como un destello.
+    val tilt = rememberTiltLight()
+    val light = { tilt.value.rotated(0.9f * (1f - appearAnim.value.coerceIn(0f, 1f))) }
 
     val listState = rememberLazyListState()
     LaunchedEffect(selected, lines) {
@@ -425,7 +433,7 @@ internal fun LupaScreen(
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.30f * appear.coerceIn(0f, 1f)))
+            .background(pal.scrim.copy(alpha = pal.scrim.alpha * appear.coerceIn(0f, 1f)))
             .clickable(remember { MutableInteractionSource() }, indication = null) { if (armed) onClose() }
             .systemBarsPadding()
             .imePadding(),
@@ -444,11 +452,13 @@ internal fun LupaScreen(
                     scaleY = 0.93f + 0.07f * appear
                     translationY = -28f * density * (1f - appear)
                     transformOrigin = TransformOrigin(0.5f, 0f)
+                    // Sin capa intermedia: dejaria la sombra recortada mientras se funde.
+                    compositingStrategy = CompositingStrategy.ModulateAlpha
                 }
+                .glassShadow(26.dp, spread = 18.dp, drop = 8.dp, alpha = pal.shadow)
                 .animateContentSize(spring(dampingRatio = 0.95f, stiffness = 500f))
                 .clip(RoundedCornerShape(26.dp))
-                .background(pal.panel)
-                .border(1.dp, pal.line, RoundedCornerShape(26.dp))
+                .liquidGlass(26.dp, pal.panel, light, bevel = 14.dp)
                 // Los toques dentro del panel no cierran la Lupa.
                 .clickable(remember { MutableInteractionSource() }, indication = null) {},
         ) {
@@ -490,7 +500,7 @@ internal fun LupaScreen(
                 }
                 if (query.isNotEmpty()) {
                     Box(
-                        Modifier.size(26.dp).clip(CircleShape).background(pal.field)
+                        Modifier.size(26.dp).clip(CircleShape).liquidGlass(13.dp, pal.field, light, bevel = 6.dp, strength = 0.8f)
                             .clickable { field = TextFieldValue("", TextRange(0)) },
                         contentAlignment = Alignment.Center,
                     ) { Glyph(Icons.Filled.Close, pal.dim, 16) }
@@ -518,7 +528,7 @@ internal fun LupaScreen(
                                 Modifier.padding(start = 20.dp, top = 12.dp, bottom = 4.dp),
                                 style = TextStyle(color = pal.dim, fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
                             )
-                            is Line.Item -> HitRow(line.hit, line.index == selected, pal) { run(line.hit) }
+                            is Line.Item -> HitRow(line.hit, line.index == selected, pal, light) { run(line.hit) }
                         }
                     }
                     item { Spacer(Modifier.height(8.dp)) }
@@ -552,13 +562,14 @@ private fun AppIcon(e: AppEntry, sizeDp: Int) {
 }
 
 @Composable
-private fun HitRow(hit: Hit, selected: Boolean, pal: Palette, onClick: () -> Unit) {
+private fun HitRow(hit: Hit, selected: Boolean, pal: Palette, light: () -> Offset, onClick: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 8.dp, vertical = 1.dp)
             .clip(RoundedCornerShape(14.dp))
-            .background(if (selected) pal.select else Color.Transparent)
+            // La fila elegida es una pastilla de cristal dentro del cristal.
+            .then(if (selected) Modifier.liquidGlass(14.dp, pal.select, light, bevel = 8.dp, strength = 0.7f) else Modifier)
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
