@@ -114,7 +114,14 @@ object Search {
 
     private fun open(ctx: Context, intent: Intent) {
         try {
-            ctx.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            // En una pantalla externa, lo que se abre desde la Lupa sale en esa pantalla.
+            val d = LupaOverlay.displayId
+            val opts = if (d != android.view.Display.DEFAULT_DISPLAY) {
+                android.app.ActivityOptions.makeBasic().setLaunchDisplayId(d).toBundle()
+            } else {
+                null
+            }
+            ctx.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), opts)
         } catch (_: Exception) {
             Toast.makeText(ctx, "No hay ninguna app que pueda abrirlo", Toast.LENGTH_SHORT).show()
         }
@@ -122,6 +129,12 @@ object Search {
 
     fun launch(ctx: Context, e: AppEntry) {
         Apps.bump(e)
+        // En una pantalla con escritorio, como ventana del escritorio (igual que desde su barra).
+        val d = LupaOverlay.displayId
+        if (d != android.view.Display.DEFAULT_DISPLAY && com.smartdeck.app.dex.Dex.bar(d) != null) {
+            com.smartdeck.app.dex.Dex.launch(ctx, e, d)
+            return
+        }
         open(ctx, Apps.launchIntent(e))
     }
 

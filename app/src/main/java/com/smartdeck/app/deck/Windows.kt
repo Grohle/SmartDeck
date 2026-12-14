@@ -122,10 +122,12 @@ object Windows {
     }
 
     /** Todas las tareas de apps (visibles o minimizadas) de todas las pantallas. Null si no hay puente. */
+    private class Order(val active: Long, val z: Int)
+
     fun all(): List<Win>? {
         val out = Bridge.wm("list") ?: return null
         if (out.startsWith("ERR")) return emptyList()
-        val list = ArrayList<Win>()
+        val list = ArrayList<Pair<Win, Order>>()
         for (line in out.lineSequence()) {
             val f = line.split(';')
             if (f.size < 8) continue
@@ -141,10 +143,17 @@ object Windows {
                     visible = f[2] == "1",
                     focused = f[3] == "1",
                     mode = f[4].toIntOrNull() ?: Win.FREEFORM,
-                )
+                ) to Order(f.getOrNull(8)?.toLongOrNull() ?: 0L, f.getOrNull(9)?.toIntOrNull() ?: -1)
             )
         }
-        return list
+        // De delante a atras. La lista de tareas del sistema no va en el orden de la pantalla
+        // (HyperOS agrupa las ventanas del escritorio aparte) y una ventana de delante perdia su
+        // barra de titulo "tapada" por la de detras. El puente da la posicion de su ventana en la
+        // pila que se compone (exacta); si no la sabe (minimizada, puente antiguo), cuenta la
+        // ultima vez que se activo.
+        return list.sortedWith(
+            compareBy<Pair<Win, Order>>({ if (it.second.z < 0) Int.MAX_VALUE else it.second.z }, { -it.second.active })
+        ).map { it.first }
     }
 
     /** Ventanas visibles, de izquierda a derecha y de arriba abajo. Null si no hay puente. */

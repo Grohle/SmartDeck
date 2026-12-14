@@ -345,8 +345,94 @@ public final class Daemon {
         return task.getClass().getField("token").get(task);
     }
 
+    // ------------------------------------------------------------------ posicion real de las ventanas
+
+    /*
+     * Cada cambio de limites de una tarea es una transicion de Android que espera a que la app se
+     * redibuje (unos 40 ms medidos en la tablet) y las transiciones van en cola. Si al arrastrar
+     * se mandan posiciones mas deprisa de lo que el sistema las pinta, la ventana se va quedando
+     * cada vez mas atras. Por eso "move" espera a ver la ventana en su sitio: un escuchador de las
+     * ventanas que compone la pantalla (las mismas que usa la entrada) dice donde esta de verdad.
+     * Asi se manda la siguiente posicion justo cuando cabe, y la app pega el marco en ese momento.
+     */
+    private static final Object FRAMES = new Object();
+    private static android.view.InputWindowHandle[] frames = new android.view.InputWindowHandle[0];
+    private static long framesSeq;
+    private static volatile boolean framesOk, framesTried;
+    private static FrameWatch frameWatch;
+
+    private static final class FrameWatch extends android.window.WindowInfosListener {
+        @Override
+        public void onWindowInfosChanged(android.view.InputWindowHandle[] handles, DisplayInfo[] displays) {
+            synchronized (FRAMES) {
+                frames = handles;
+                framesSeq++;
+                FRAMES.notifyAll();
+            }
+        }
+    }
+
+    private static void startFrames() {
+        if (framesTried) return;
+        synchronized (FRAMES) {
+            if (framesTried) return;
+            framesTried = true;
+            try {
+                // Guardado en un campo: si no, el recolector se lo lleva y dejan de llegar avisos
+                // (pasaba en el puente, que vive horas; en una prueba corta no se notaba).
+                frameWatch = new FrameWatch();
+                android.util.Pair<android.view.InputWindowHandle[], android.window.WindowInfosListener.DisplayInfo[]> now =
+                        frameWatch.register();
+                if (now != null && now.first != null && framesSeq == 0) frames = now.first;
+                framesOk = true;
+            } catch (Throwable t) {
+                System.out.println("smartdeck bridge: sin posiciones de ventana (" + t + ")");
+            }
+        }
+    }
+
+    private static long frameSeq() {
+        startFrames();
+        synchronized (FRAMES) {
+            return framesSeq;
+        }
+    }
+
+    /**
+     * Espera (como mucho 160 ms) a que alguna ventana se componga con su esquina en la de [r],
+     * en un aviso posterior a [after]. Devuelve false si no se pudo saber.
+     */
+    private static boolean awaitFrame(android.graphics.Rect r, long after) {
+        if (!framesOk) return false;
+        long until = android.os.SystemClock.uptimeMillis() + 160;
+        synchronized (FRAMES) {
+            while (true) {
+                if (framesSeq > after) {
+                    for (android.view.InputWindowHandle h : frames) {
+                        android.graphics.Rect f = h.frame;
+                        if (f != null && f.left == r.left && f.top == r.top) return true;
+                    }
+                }
+                long left = until - android.os.SystemClock.uptimeMillis();
+                if (left <= 0) return false;
+                try {
+                    FRAMES.wait(left);
+                } catch (InterruptedException e) {
+                    return false;
+                }
+            }
+        }
+    }
+
+    private static java.lang.reflect.Method resizeTask;
+
     private static void resize(Object atm, int id, android.graphics.Rect r) throws Exception {
-        atm.getClass().getMethod("resizeTask", int.class, android.graphics.Rect.class, int.class).invoke(atm, id, r, 0);
+        java.lang.reflect.Method m = resizeTask;
+        if (m == null || m.getDeclaringClass() != atm.getClass()) {
+            m = atm.getClass().getMethod("resizeTask", int.class, android.graphics.Rect.class, int.class);
+            resizeTask = m;
+        }
+        m.invoke(atm, id, r, 0);
     }
 
     /**
@@ -485,9 +571,26 @@ public final class Daemon {
             if (a[0].equals("gesture")) return gestureConfig(a);
             if (a[0].equals("edge")) return edgeConfig(a);
             Object atm = atm();
+            if (a[0].equals("move")) {
+                // Solo mover o cambiar el tamano de una ventana que ya lo es, sin comprobaciones:
+                // es lo que se manda en cada fotograma al arrastrarla. Antes de pedir la lista de
+                // tareas, que tarda mas que el propio movimiento.
+                android.graphics.Rect r = new android.graphics.Rect(Integer.parseInt(a[2]),
+                        Integer.parseInt(a[3]), Integer.parseInt(a[4]), Integer.parseInt(a[5]));
+                long sent = frameSeq();
+                resize(atm, Integer.parseInt(a[1]), r);
+                // No vuelve hasta que la ventana se ve en su sitio (ver awaitFrame).
+                return awaitFrame(r, sent) ? "ok" : "ok sin confirmar";
+            }
             java.util.List<?> roots = (java.util.List<?>) atm.getClass().getMethod("getAllRootTaskInfos").invoke(atm);
             if (a[0].equals("list")) {
                 java.util.Map<Integer, Float> scale = scales();
+                // Orden real de delante a atras: el de las ventanas que compone la pantalla.
+                startFrames();
+                android.view.InputWindowHandle[] zs;
+                synchronized (FRAMES) {
+                    zs = frames;
+                }
                 StringBuilder sb = new StringBuilder();
                 for (Object r : roots) {
                     Class<?> k = r.getClass();
@@ -503,12 +606,34 @@ public final class Daemon {
                     } catch (Throwable ignored) {
                     }
                     Float sc = mode == 5 ? scale.get(id) : null;
+                    // Su ventana en la pila: de su app, en su pantalla y, si hay varias de la
+                    // misma app, la que tiene la esquina en la de la tarea. Por el paquete y no
+                    // por la actividad: con un alias (Ajustes) el nombre de la ventana es otro.
+                    int z = -1, zAny = -1, zCount = 0;
+                    String pkgSlash = " " + ((android.content.ComponentName) top).getPackageName() + "/";
+                    int disp = k.getField("displayId").getInt(r);
+                    for (int zi = 0; zi < zs.length; zi++) {
+                        android.view.InputWindowHandle h = zs[zi];
+                        if (h.name == null || h.displayId != disp || !h.name.contains(pkgSlash)) continue;
+                        if (zAny < 0) zAny = zi;
+                        zCount++;
+                        if (h.frame != null && h.frame.left == b.left && h.frame.top == b.top) {
+                            z = zi;
+                            break;
+                        }
+                    }
+                    if (z < 0 && zCount == 1) z = zAny;
+                    long active = 0;
+                    try {
+                        active = k.getField("lastActiveTime").getLong(r);
+                    } catch (Throwable ignored) {
+                    }
                     sb.append(id).append(';').append(k.getField("displayId").getInt(r)).append(';')
                             .append(k.getField("visible").getBoolean(r) ? 1 : 0).append(';')
                             .append(focused ? 1 : 0).append(';').append(mode).append(';')
                             .append(b.left).append(',').append(b.top).append(',').append(b.right).append(',').append(b.bottom)
                             .append(';').append(sc == null ? 1f : sc).append(';')
-                            .append(((android.content.ComponentName) top).flattenToShortString()).append('\n');
+                            .append(((android.content.ComponentName) top).flattenToShortString()).append(';').append(active).append(';').append(z).append('\n');
                 }
                 return sb.toString();
             }
@@ -591,6 +716,22 @@ public final class Daemon {
                             if (modeOf(now) == 6) break;
                         }
                         Thread.sleep(250);
+                    }
+                    if (a[0].equals("win")) {
+                        // Las ventanas flotantes de HyperOS van "siempre encima": convertidas en
+                        // ventana normal, sin esto se quedaban delante de todas las demas aunque
+                        // se pulsara otra.
+                        Object conf = windowConf(rootTask(atm, id) != null ? rootTask(atm, id) : task);
+                        boolean onTop = false;
+                        try {
+                            onTop = (Boolean) conf.getClass().getMethod("isAlwaysOnTop").invoke(conf);
+                        } catch (Throwable ignored) {
+                        }
+                        if (onTop) {
+                            Object clear = WCT.getConstructor().newInstance();
+                            WCT.getMethod("setAlwaysOnTop", TOKEN, boolean.class).invoke(clear, token, false);
+                            apply(clear);
+                        }
                     }
                     resize(atm, id, r);
                     for (int n = 0; n < 2; n++) {

@@ -684,6 +684,11 @@ object Dex {
             // La pantalla pedida, o la del escritorio virtual si esta a la vista, o el primer monitor.
             val bar = displayId?.let { bars[it] } ?: bars[virtualId] ?: primary() ?: return "No hay pantalla externa"
             bar.uniqueId ?: uniqueId(bar.display.displayId)?.also { bar.uniqueId = it } ?: return "No se pudo identificar la pantalla"
+        } else if (bars.isNotEmpty()) {
+            // De vuelta a la tablet se ata a ella expresamente. Solo quitar la asociacion no basta:
+            // Android deja entonces el raton en la pantalla que tenga el foco, que suele ser el
+            // monitor, y no volvia hasta desconectarlo o apagar y encender la tablet.
+            tabletUid ?: uniqueId(Display.DEFAULT_DISPLAY)?.also { tabletUid = it } ?: ""
         } else {
             ""
         }
@@ -700,8 +705,20 @@ object Dex {
         }
         pointerOnExternal = toExternal && error == null
         routedTo = if (pointerOnExternal) target else ""
+        Log.i("SmartDeck", "raton y teclado -> ${if (target.isEmpty()) "sin asociar" else target}${error?.let { " ($it)" } ?: ""}")
         return error
     }
+
+    /** Pantalla a la que apuntan ahora raton y teclado (la tablet si no van a un monitor). */
+    fun inputDisplay(): Int {
+        if (!pointerOnExternal) return Display.DEFAULT_DISPLAY
+        val to = routedTo
+        return bars.values.firstOrNull { it.uniqueId == to }?.display?.displayId ?: Display.DEFAULT_DISPLAY
+    }
+
+    /** uniqueId de la pantalla de la tablet, para atarle raton y teclado al volver. */
+    @Volatile
+    private var tabletUid: String? = null
 
     /** uniqueId de la pantalla a la que apuntan ahora raton y teclado ("" = la tablet). */
     @Volatile

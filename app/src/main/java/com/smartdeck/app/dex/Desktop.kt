@@ -426,6 +426,17 @@ class DesktopActivity : ComponentActivity() {
                             // Fondo: pinchar y arrastrar dibuja el recuadro de seleccion.
                             val base = if (ctrl) selected else emptySet()
                             selected = base
+                            if (down.type != PointerType.Mouse) {
+                                // Con el dedo, mantener pulsado el fondo saca su menu (con el
+                                // raton es el clic derecho); arrastrar sin esperar, el recuadro.
+                                val long = awaitLongPressOrCancellation(down.id)
+                                if (long != null) {
+                                    menuFor(long.position, null)
+                                    waitForUpOrCancellation()
+                                    return@awaitEachGesture
+                                }
+                                if (currentEvent.changes.none { it.id == down.id && it.pressed }) return@awaitEachGesture
+                            }
                             var moved = false
                             while (true) {
                                 val e = awaitPointerEvent()

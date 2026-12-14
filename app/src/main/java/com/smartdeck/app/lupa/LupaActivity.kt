@@ -144,7 +144,7 @@ private class LupaDialog(
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
             fitInsetsTypes = 0
             // Pide la tasa de refresco mas alta del panel para que la animacion vaya fina.
-            val display = context.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)
+            val display = context.display
             preferredRefreshRate = display?.supportedModes?.maxOfOrNull { it.refreshRate }?.coerceAtMost(120f) ?: 0f
         }
         // Atras (tecla o gesto) cierra con la animacion de salida en vez de quitar la ventana de golpe.
@@ -185,10 +185,23 @@ object LupaOverlay {
 
     val isShowing: Boolean get() = host != null
 
-    /** Muestra la Lupa. Devuelve false si falta el permiso de superposicion. Hilo principal. */
-    fun show(context: Context): Boolean {
+    /** Pantalla en la que esta abierta (o se abrio por ultima vez) la Lupa. */
+    @Volatile
+    var displayId: Int = Display.DEFAULT_DISPLAY
+        private set
+
+    /**
+     * Muestra la Lupa en [display]: por defecto, la pantalla a la que apuntan raton y teclado (la
+     * tablet o el monitor del escritorio). Devuelve false si falta el permiso de superposicion.
+     * Hilo principal.
+     */
+    fun show(context: Context, display: Int = com.smartdeck.app.dex.Dex.inputDisplay()): Boolean {
         val app = context.applicationContext
         if (!Settings.canDrawOverlays(app)) return false
+        val dm = app.getSystemService(DisplayManager::class.java)
+        val target = dm.getDisplay(display)?.takeIf { it.isValid } ?: dm.getDisplay(Display.DEFAULT_DISPLAY)
+        // Abierta en otra pantalla: se cierra alli y se abre en la que toca.
+        if (host != null && displayId != target.displayId) remove()
         if (host != null) {
             closing.value = false
             session.intValue++
@@ -198,7 +211,12 @@ object LupaOverlay {
         closing.value = false
         session.intValue++
         blur = -1
-        val dialog = LupaDialog(app, onBack = { hide() }, onFocusLost = { hide() })
+        displayId = target.displayId
+        // Contexto propio de esa pantalla: tamano de letra y de interfaz los suyos, no los de la
+        // ultima pantalla en la que estuvo la app (Android cambia los de la app al ir de una a otra).
+        val windowContext = app.createDisplayContext(target)
+            .createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null)
+        val dialog = LupaDialog(windowContext, onBack = { hide() }, onFocusLost = { hide() })
         dialog.setContentView(
             ComposeView(dialog.context).apply {
                 setContent {

@@ -85,6 +85,16 @@
             android:theme="@style/Theme.Lupa"
             android:windowSoftInputMode="stateAlwaysVisible|adjustResize" />
 
+        <!-- Elegir una imagen propia de fondo desde el monitor (no muestra nada propio). -->
+        <activity
+            android:name=".dex.WallpaperPickActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:label="Fondo de escritorio"
+            android:resizeableActivity="true"
+            android:taskAffinity="com.smartdeck.app.wallpaper"
+            android:theme="@style/Theme.Lupa" />
+
         <!-- Fondo e iconos del escritorio en una pantalla externa. -->
         <activity
             android:name=".dex.DesktopActivity"

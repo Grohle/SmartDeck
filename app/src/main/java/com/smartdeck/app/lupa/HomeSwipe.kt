@@ -93,7 +93,7 @@ object HomeSwipe {
             // launcher cuenta el deslizamiento como clic). El gesto manda: se cierra lo colado
             // y la lupa sale igual, con una segunda pasada para las apps tardias en crearse.
             closeStray()
-            main.post { LupaOverlay.show(app) }
+            main.post { LupaOverlay.show(app, Display.DEFAULT_DISPLAY) }
             // Con el aviso en marcha, la Lupa esta encima antes de que el launcher trate el
             // gesto como clic de icono; si aun asi arranca su app, pasa debajo y se recoge en
             // cuanto aparece, con dos pasadas para las apps tardias.
@@ -113,13 +113,13 @@ object HomeSwipe {
     private fun fromMonitor(app: Context, kind: Int) {
         if (LupaOverlay.isShowing) return
         if (kind == 1) {
-            main.post { LupaOverlay.show(app) }
+            main.post { LupaOverlay.show(app, Display.DEFAULT_DISPLAY) }
             return
         }
         App.io.execute {
             if (kind == 3 && !homeFocused(app)) return@execute
             closeStray()
-            main.post { LupaOverlay.show(app) }
+            main.post { LupaOverlay.show(app, Display.DEFAULT_DISPLAY) }
             Thread.sleep(500)
             closeStray()
             Thread.sleep(500)
