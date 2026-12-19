@@ -158,7 +158,9 @@ analytics, GetApps, Mi Browser/Music/Video, Google News/TV/One/Meet, Link to
 Windows and carrier extras. HyperOS 4 refuses to uninstall or disable system
 apps without root (`only root can delete system app for a particular user`), so
 those are **frozen** with `pm suspend` instead: they can't open or notify.
-`--restore` undoes everything. The app's **Debloat** tab does the same with
+`--restore` undoes everything. Frozen apps still show a grey icon on the HyperOS
+home screen; the app also adds them to the launcher's own hidden list
+(`miui_home_hide_app_list`), which the launcher reads when it restarts. The app's **Debloat** tab does the same with
 *Remove everything recommended*, and its switches unfreeze any of them.
 
 ## Tested on
@@ -173,8 +175,9 @@ those are **frozen** with `pm suspend` instead: they can't open or notify.
   (Android 17). Verified on the device: install and update, bridge start
   over wireless debugging, touchscreen gesture reader, phone layout (tab
   order, Lupa grid), debloat with uninstall + freeze fallback and the Debloat
-  tab states. The swipe-down choice needs *USB debugging (Security settings)*
-  to apply.
+  tab states, the swipe-down choice (Lupa instead of HyperOS search, with
+  *USB debugging (Security settings)* on) and hiding frozen apps from the home
+  screen.
 
 Pending verification on hand (see `docs/escritorio-virtualdisplay.md`): typing
 with Gboard into an external display's field, and a keyboard-case's physical

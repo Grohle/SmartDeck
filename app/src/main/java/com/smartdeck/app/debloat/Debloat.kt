@@ -1,6 +1,8 @@
 package com.smartdeck.app.debloat
 
+import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import androidx.annotation.StringRes
 import com.smartdeck.app.App
@@ -121,9 +123,10 @@ object Debloat {
 
     /** Devuelve un paquete (reinstalarlo para el usuario o reactivarlo). Devuelve la respuesta del sistema. */
     fun restore(item: Item): String? = when (item.state) {
-        State.REMOVED -> Bridge.exec("cmd package install-existing --user 0 ${item.pkg}")
+        State.REMOVED -> Bridge.exec("cmd package install-existing --user 0 ${item.pkg}").also { hideFromHome(item.pkg, false) }
         State.DISABLED -> Bridge.exec("pm enable --user 0 ${item.pkg}")
         State.SUSPENDED -> Bridge.exec("pm unsuspend --user 0 ${item.pkg}; " + background(item.pkg, "default"))
+            .also { hideFromHome(item.pkg, false) }
         State.RESTRICTED -> Bridge.exec(background(item.pkg, "default"))
         State.ACTIVE -> ""
     }
@@ -137,9 +140,49 @@ object Debloat {
         // Congelar no para sus servicios: ademas se cierra y se le niega el segundo plano y el
         // mantener el movil despierto. Algunas (MiSight, COTA) ni se dejan congelar: les queda esto.
         if (r != null && r.contains("Failure")) {
+            hideFromHome(item.pkg, true)
             return Bridge.exec("pm suspend --user 0 ${item.pkg}; am force-stop ${item.pkg}; " + background(item.pkg, "ignore"))
         }
         return r
+    }
+
+    private const val HIDDEN = "miui_home_hide_app_list"
+
+    /**
+     * Quita (o devuelve) los iconos de [pkg] de la pantalla de inicio de HyperOS: una app congelada
+     * sigue saliendo en gris. El launcher guarda sus iconos ocultos en el ajuste seguro
+     * miui_home_hide_app_list (una lista JSON de paquete y actividad) y solo lo lee al arrancar: el
+     * cambio se ve tras reiniciar el launcher o el movil. Sin el launcher de HyperOS no hace nada.
+     */
+    fun hideFromHome(pkg: String, hide: Boolean) {
+        val ctx = App.instance
+        val pm = ctx.packageManager
+        val home = pm.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)
+            ?.activityInfo?.packageName
+        if (home != "com.miui.home") return
+        val current = try {
+            org.json.JSONArray(Sys.get(ctx, Table.SECURE, HIDDEN) ?: "[]")
+        } catch (_: Exception) {
+            return // formato desconocido: mejor no tocarlo
+        }
+        val out = org.json.JSONArray()
+        for (i in 0 until current.length()) {
+            val o = current.optJSONObject(i) ?: continue
+            if (o.optString("packageName") != pkg) out.put(o)
+        }
+        if (hide) {
+            val launch = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(pkg)
+            val comps = pm.queryIntentActivities(
+                launch, PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DISABLED_COMPONENTS.toLong()),
+            ).map { ComponentName(it.activityInfo.packageName, it.activityInfo.name) }
+            if (comps.isEmpty()) return
+            for (c in comps) {
+                out.put(org.json.JSONObject().put("packageName", c.packageName).put("activityName", c.className).put("serialNumber", "0"))
+            }
+        } else if (out.length() == current.length()) {
+            return
+        }
+        Sys.put(ctx, Table.SECURE, HIDDEN, out.toString())
     }
 
     /** Ordenes que dan ([mode] "default") o niegan ("ignore") a un paquete el segundo plano y los bloqueos de suspension. */
