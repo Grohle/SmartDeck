@@ -50,6 +50,7 @@ import com.smartdeck.app.lupa.Search
 import com.smartdeck.app.ram.Proc
 import com.smartdeck.app.ram.Ram
 import com.smartdeck.app.sys.DesktopMode
+import com.smartdeck.app.sys.Device
 import com.smartdeck.app.sys.HomeGesture
 import com.smartdeck.app.sys.Sys
 import com.smartdeck.app.sys.Updater
@@ -336,6 +337,8 @@ fun DeckScreen(onOpenSettings: () -> Unit = {}) {
             Column(PageWidth) {
                 UpdateBanner(onOpenSettings)
 
+                // El modo escritorio, el mosaico y los espacios son de tablet; en el movil queda el monitor.
+                if (!Device.isPhone) {
                 SmallTitle(stringResource(R.string.st_desktop))
                 Card(CardMargin) {
                     val on = remember(tick) { DesktopMode.isOn(context) }
@@ -358,6 +361,7 @@ fun DeckScreen(onOpenSettings: () -> Unit = {}) {
                     NavItem(R.drawable.ic_set_tune, Tint.Gray, stringResource(R.string.nav_tuning), stringResource(R.string.nav_tuning_sum)) {
                         page = DeckPage.TUNING
                     }
+                }
                 }
 
                 SmallTitle(stringResource(R.string.st_external))
@@ -539,21 +543,27 @@ fun LupaScreen() {
             Column(PageWidth) {
                 SmallTitle(stringResource(R.string.st_home_gestures))
                 Card(CardMargin) {
-                    val down = remember(tick) { HomeGesture.lupaDown(context) }
+                    val down = remember(tick) { HomeGesture.down(context) }
                     val up = remember(tick) { HomeGesture.lupaUp(context) }
                     val google = remember(tick) { HomeGesture.googleUp(context) }
-                    fun apply(d: Boolean, u: Boolean, g: Boolean) {
+                    fun apply(d: HomeGesture.Down, u: Boolean, g: Boolean) {
                         if (!HomeGesture.set(context, d, u, g)) {
                             Toast.makeText(context, context.getString(R.string.saved_bridge_pending), Toast.LENGTH_SHORT).show()
                         }
                         tick++
                     }
-                    SwitchItem(
-                        R.drawable.ic_set_swipe_down, Tint.Blue,
-                        checked = down,
-                        onCheckedChange = { apply(it, up, google) },
-                        title = stringResource(R.string.lupa_on_down),
-                        summary = stringResource(R.string.lupa_on_down_sum),
+                    val downs = HomeGesture.Down.entries
+                    SuperDropdown(
+                        items = listOf(
+                            stringResource(R.string.down_lupa),
+                            stringResource(R.string.down_search),
+                            stringResource(R.string.down_notifications),
+                        ),
+                        selectedIndex = downs.indexOf(down),
+                        startAction = { TileIcon(R.drawable.ic_set_swipe_down, Tint.Blue) },
+                        title = stringResource(R.string.down_action),
+                        summary = stringResource(R.string.down_action_sum),
+                        onSelectedIndexChange = { apply(downs[it], up, google) },
                     )
                     SwitchItem(
                         R.drawable.ic_set_swipe_up, Tint.Indigo,

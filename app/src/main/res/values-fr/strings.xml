@@ -323,4 +323,20 @@
     <string name="hosted_overlays_sum">Le pont les place pour qu’ils ne disparaissent pas quand une app (Réglages, l’installateur…) masque les calques flottants. Désactivez-le si la barre ne s’affiche pas ou ne répond pas</string>
     <string name="all_resizable">Toutes les apps en fenêtre</string>
     <string name="all_resizable_sum">Ouvre aussi en fenêtre les apps qui ne le prennent pas en charge (option développeur « forcer le redimensionnement des activités » tant qu’un bureau est actif). Si une app s’affiche mal, désactivez-la et rouvrez l’app.</string>
+    <string name="down_action">En glissant vers le bas</string>
+    <string name="down_action_sum">Sur l\'écran d\'accueil</string>
+    <string name="down_lupa">Lupa</string>
+    <string name="down_search">Recherche HyperOS</string>
+    <string name="down_notifications">Notifications</string>
+    <string name="debloat_state_suspended">Gelée (HyperOS ne permet pas de la retirer sans root)</string>
+    <string name="debloat_apply_all">Retirer tout le recommandé</string>
+    <string name="debloat_apply_all_sum">Retire ou gèle les %1$d de la liste encore installées</string>
+    <string name="db_preload">App tierce préinstallée</string>
+    <string name="db_facebook">Services Facebook préinstallés</string>
+    <string name="db_xiaomi_ads">Publicités et statistiques Xiaomi</string>
+    <string name="db_xiaomi_app">App Xiaomi promotionnelle ou en double</string>
+    <string name="db_google_extra">App Google superflue</string>
+    <string name="db_microsoft">Lien avec Windows (Microsoft)</string>
+    <string name="db_carrier">Personnalisation opérateur</string>
+    <string name="debloat_state_restricted">Sans arrière-plan (HyperOS ne permet même pas de la geler)</string>
 </resources>

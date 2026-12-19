@@ -74,6 +74,16 @@ fun DebloatScreen() {
                 item {
                     Column(PageWidth) {
                         Card(CardMargin) {
+                            // Lo de la lista que sigue puesto: se quita (o se congela) de una vez.
+                            val left = list.filter { it.state == Debloat.State.ACTIVE && it.why != null }
+                            NavItem(
+                                R.drawable.ic_set_debloat, Tint.Red,
+                                stringResource(R.string.debloat_apply_all),
+                                stringResource(R.string.debloat_apply_all_sum, left.size),
+                                enabled = busy == null && left.isNotEmpty(),
+                            ) {
+                                act("+") { left.joinToString("\n") { Debloat.remove(it).orEmpty() } }
+                            }
                             val pending = list.filter { it.state != Debloat.State.ACTIVE }
                             NavItem(
                                 R.drawable.ic_set_refresh, Tint.Green,
@@ -93,12 +103,16 @@ fun DebloatScreen() {
                             SuperSwitch(
                                 checked = it.state == Debloat.State.ACTIVE,
                                 enabled = busy == null,
-                                title = it.why?.let { r -> stringResource(r) } ?: it.label ?: it.pkg,
-                                summary = stringResource(
+                                // El nombre de la app si Android lo da (las congeladas lo conservan); el motivo, debajo.
+                                title = it.label ?: it.why?.let { r -> stringResource(r) } ?: it.pkg,
+                                summary = (if (it.label != null && it.why != null) stringResource(it.why) + "\n" else "") +
+                                    stringResource(
                                     when {
                                         busy == it.pkg -> R.string.debloat_working
                                         it.state == Debloat.State.REMOVED -> R.string.debloat_state_removed
                                         it.state == Debloat.State.DISABLED -> R.string.debloat_state_disabled
+                                        it.state == Debloat.State.SUSPENDED -> R.string.debloat_state_suspended
+                                        it.state == Debloat.State.RESTRICTED -> R.string.debloat_state_restricted
                                         else -> R.string.debloat_state_active
                                     },
                                 ) + " · " + it.pkg +

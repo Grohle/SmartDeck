@@ -323,4 +323,20 @@
     <string name="hosted_overlays_sum">Los pone el puente, para que no desaparezcan cuando una app (Ajustes, el instalador…) oculta las capas flotantes. Apágalo si la barra no se ve o no responde</string>
     <string name="all_resizable">Todas las apps en ventana</string>
     <string name="all_resizable_sum">Abre en ventana también las apps que no lo admiten (ajuste de desarrollador «forzar actividades redimensionables» mientras haya escritorio). Si una app se ve mal, apágalo y vuelve a abrirla.</string>
+    <string name="down_action">Al deslizar hacia abajo</string>
+    <string name="down_action_sum">En la pantalla de inicio</string>
+    <string name="down_lupa">Lupa</string>
+    <string name="down_search">Búsqueda de HyperOS</string>
+    <string name="down_notifications">Avisos</string>
+    <string name="debloat_state_suspended">Congelada (HyperOS no deja quitarla sin root)</string>
+    <string name="debloat_apply_all">Quitar todo lo recomendado</string>
+    <string name="debloat_apply_all_sum">Quita o congela las %1$d de la lista que siguen puestas</string>
+    <string name="db_preload">App preinstalada de terceros</string>
+    <string name="db_facebook">Servicios de Facebook preinstalados</string>
+    <string name="db_xiaomi_ads">Anuncios y analíticas de Xiaomi</string>
+    <string name="db_xiaomi_app">App de Xiaomi promocional o duplicada</string>
+    <string name="db_google_extra">App de Google prescindible</string>
+    <string name="db_microsoft">Enlace a Windows (Microsoft)</string>
+    <string name="db_carrier">Personalización de operadora</string>
+    <string name="debloat_state_restricted">Sin segundo plano (HyperOS no deja ni congelarla)</string>
 </resources>

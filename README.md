@@ -12,8 +12,8 @@
   <a href="https://github.com/Grohle/SmartDeck/releases/latest"><img src="https://img.shields.io/github/v/release/Grohle/SmartDeck?color=FF8800&label=release" alt="Latest release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-333333" alt="MIT licence"></a>
   <img src="https://img.shields.io/badge/tested%20on-Xiaomi%20Pad%208%20Pro-000000" alt="Tested on the Xiaomi Pad 8 Pro">
-  <img src="https://img.shields.io/badge/next-POCO%20F9%20Ultra-888888" alt="Next: POCO F9 Ultra">
-  <img src="https://img.shields.io/badge/HyperOS%203%20%C2%B7%20Android%2016-no%20root-555555" alt="HyperOS 3, Android 16, no root">
+  <img src="https://img.shields.io/badge/tested%20on-Xiaomi%2017%20Ultra-000000" alt="Tested on the Xiaomi 17 Ultra">
+  <img src="https://img.shields.io/badge/HyperOS%203%2F4%20%C2%B7%20Android%2016%2F17-no%20root-555555" alt="HyperOS 3 and 4, Android 16 and 17, no root">
   <img src="https://img.shields.io/badge/Kotlin%20%C2%B7%20Compose-miuix-555555" alt="Kotlin, Compose, miuix">
 </p>
 
@@ -27,6 +27,9 @@ SmartDeck turns the **Xiaomi Pad 8 Pro** (HyperOS 3, Android 16) into a proper
 work machine: every app in a real window with a taskbar, a keyboard-driven
 launcher, saved workspaces, RAM cleaning, and a full desktop on an external
 monitor — or on a *virtual* display inside the tablet itself, no cable needed.
+It also runs on Xiaomi phones (tested on the **Xiaomi 17 Ultra**, HyperOS 4 /
+Android 17): there it puts the Lupa first, hides the tablet-only desktop
+options and adds a phone debloat list.
 It works **without root** by starting its own privileged helper (the *bridge*)
 from the tablet's own debug service, which the app drives by itself, so the PC
 is only needed to install the APK the first time.
@@ -98,9 +101,12 @@ is only needed to install the APK the first time.
 
 ## Requirements
 
-- **Xiaomi Pad 8 Pro** (`piano_global`, HyperOS 3 / Android 16). It should run
-  on other HyperOS 3 tablets; nothing here is Pad-8-specific, but nothing else
-  has been tested.
+- **Xiaomi Pad 8 Pro** (`piano_global`, HyperOS 3 / Android 16) or **Xiaomi
+  17 Ultra** (`nezha_eea_global`, HyperOS 4 / Android 17). It should run on other
+  HyperOS 3/4 tablets and phones; nothing else has been tested.
+- On HyperOS 4 phones, also **Developer options → USB debugging (Security
+  settings)** (needs a Xiaomi account): without it the bridge cannot change
+  settings such as the home-screen swipe-down gesture.
 - **Developer options → Wireless debugging** enabled once, so the app can talk
   to the tablet's own debug service. No root, no unlocked bootloader.
 - Optional: a keyboard case or any USB/Bluetooth keyboard and mouse, and a
@@ -146,6 +152,15 @@ model. Everything it does lands in `debloat.log`. Inside the app, the
 **Debloat** tab shows the same packages and brings any of them back with a
 switch.
 
+`debloat/xiaomi-17-ultra.sh` is the phone version: preinstalled third-party
+apps (Facebook, TikTok, Netflix, Amazon, AliExpress, WPS…), Xiaomi ads and
+analytics, GetApps, Mi Browser/Music/Video, Google News/TV/One/Meet, Link to
+Windows and carrier extras. HyperOS 4 refuses to uninstall or disable system
+apps without root (`only root can delete system app for a particular user`), so
+those are **frozen** with `pm suspend` instead: they can't open or notify.
+`--restore` undoes everything. The app's **Debloat** tab does the same with
+*Remove everything recommended*, and its switches unfreeze any of them.
+
 ## Tested on
 
 - **Xiaomi Pad 8 Pro** — 25091RP04G, `piano_global`, HyperOS 3.0.304.0
@@ -154,8 +169,12 @@ switch.
   displays), virtual desktop end to end (creation, taskbar, windows with
   caption bars, touch injection, clean exit with tasks moved back), pointer
   routing, in-app update flow.
-- **POCO F9 Ultra** — planned; the bridge-level features should transfer, the
-  debloat list will need its own review.
+- **Xiaomi 17 Ultra** — 2512BPNDAG, `nezha_eea_global`, HyperOS OS4.0.3.0
+  (Android 17). Verified on the device: install and update, bridge start
+  over wireless debugging, touchscreen gesture reader, phone layout (tab
+  order, Lupa grid), debloat with uninstall + freeze fallback and the Debloat
+  tab states. The swipe-down choice needs *USB debugging (Security settings)*
+  to apply.
 
 Pending verification on hand (see `docs/escritorio-virtualdisplay.md`): typing
 with Gboard into an external display's field, and a keyboard-case's physical

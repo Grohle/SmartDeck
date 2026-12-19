@@ -322,4 +322,20 @@
     <string name="hosted_overlays_sum">由桥接放置，这样当应用（设置、安装程序等）隐藏悬浮层时它们也不会消失。如果任务栏不显示或无响应，请关闭此项</string>
     <string name="all_resizable">所有应用以窗口打开</string>
     <string name="all_resizable_sum">即使应用不支持，也以窗口打开（桌面运行期间开启开发者选项“强制将活动设为可调整大小”）。如果某个应用显示异常，请关闭此项并重新打开该应用。</string>
+    <string name="down_action">向下滑动时</string>
+    <string name="down_action_sum">在主屏幕上</string>
+    <string name="down_lupa">Lupa</string>
+    <string name="down_search">HyperOS 搜索</string>
+    <string name="down_notifications">通知</string>
+    <string name="debloat_state_suspended">已冻结（HyperOS 不允许在无 root 时移除）</string>
+    <string name="debloat_apply_all">移除全部推荐项</string>
+    <string name="debloat_apply_all_sum">移除或冻结列表中仍安装的 %1$d 个应用</string>
+    <string name="db_preload">预装第三方应用</string>
+    <string name="db_facebook">预装 Facebook 服务</string>
+    <string name="db_xiaomi_ads">小米广告与分析</string>
+    <string name="db_xiaomi_app">小米推广或重复应用</string>
+    <string name="db_google_extra">非必要 Google 应用</string>
+    <string name="db_microsoft">连接至 Windows（Microsoft）</string>
+    <string name="db_carrier">运营商定制</string>
+    <string name="debloat_state_restricted">已禁止后台运行（HyperOS 不允许冻结）</string>
 </resources>

@@ -323,4 +323,20 @@
     <string name="hosted_overlays_sum">The bridge places them so they do not vanish when an app (Settings, the installer…) hides floating overlays. Turn it off if the taskbar does not show or respond</string>
     <string name="all_resizable">All apps in windows</string>
     <string name="all_resizable_sum">Also opens apps that do not support it in a window (developer setting \"force activities to be resizable\" while a desktop is active). If an app looks wrong, turn it off and reopen the app.</string>
+    <string name="down_action">On swipe down</string>
+    <string name="down_action_sum">On the home screen</string>
+    <string name="down_lupa">Lupa</string>
+    <string name="down_search">HyperOS search</string>
+    <string name="down_notifications">Notifications</string>
+    <string name="debloat_state_suspended">Frozen (HyperOS won\'t remove it without root)</string>
+    <string name="debloat_apply_all">Remove everything recommended</string>
+    <string name="debloat_apply_all_sum">Removes or freezes the %1$d from the list still installed</string>
+    <string name="db_preload">Preinstalled third-party app</string>
+    <string name="db_facebook">Preinstalled Facebook services</string>
+    <string name="db_xiaomi_ads">Xiaomi ads and analytics</string>
+    <string name="db_xiaomi_app">Promotional or duplicate Xiaomi app</string>
+    <string name="db_google_extra">Unneeded Google app</string>
+    <string name="db_microsoft">Link to Windows (Microsoft)</string>
+    <string name="db_carrier">Carrier customization</string>
+    <string name="debloat_state_restricted">No background (HyperOS won\'t even let it be frozen)</string>
 </resources>

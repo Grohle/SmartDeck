@@ -86,6 +86,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextRange
@@ -400,7 +401,9 @@ internal fun LupaScreen(
     }
     val lines = remember(hits, fileHits) { arrange(hits, fileHits) }
     val items = remember(lines) { lines.filterIsInstance<Line.Item>() }
-    val suggestions = remember(revision, session) { Search.suggestions(context, 12) }
+    // En un movil caben 4 iconos por fila: dos filas de sugerencias en vez de las dos de 6 de la tablet.
+    val narrow = LocalConfiguration.current.screenWidthDp < 500
+    val suggestions = remember(revision, session, narrow) { Search.suggestions(context, if (narrow) 8 else 12) }
 
     // Recien abierta no acepta toques: el dedo del gesto puede seguir en pantalla.
     var armed by remember(session) { mutableStateOf(false) }
@@ -457,7 +460,7 @@ internal fun LupaScreen(
             .imePadding(),
     ) {
         val fullHeight = maxHeight
-        val top = fullHeight * 0.09f
+        val top = fullHeight * (if (narrow) 0.05f else 0.09f)
         Column(
             Modifier
                 .align(Alignment.TopCenter)
@@ -640,7 +643,8 @@ private fun Suggestions(apps: List<AppEntry>, pal: Palette, onPick: (AppEntry) -
             Modifier.padding(start = 6.dp, bottom = 8.dp),
             style = TextStyle(color = pal.dim, fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
         )
-        for (row in apps.chunked(6)) {
+        val cols = if (LocalConfiguration.current.screenWidthDp < 500) 4 else 6
+        for (row in apps.chunked(cols)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
                 for (e in row) {
                     Column(
@@ -660,7 +664,7 @@ private fun Suggestions(apps: List<AppEntry>, pal: Palette, onPick: (AppEntry) -
                     }
                 }
                 // Rellena la ultima fila para que los iconos no se estiren.
-                repeat(6 - row.size) { Spacer(Modifier.weight(1f)) }
+                repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
     }

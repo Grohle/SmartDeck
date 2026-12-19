@@ -33,9 +33,40 @@ object Debloat {
         "com.android.bookmarkprovider" to R.string.db_bookmarkprovider,
         "com.qti.ltebc" to R.string.db_ltebc,
         "com.microsoftsdk.crossdeviceservicebroker" to R.string.db_crossdevice,
-    )
+    ) + phone()
 
-    enum class State { ACTIVE, REMOVED, DISABLED }
+    /**
+     * Lo que trae de mas un movil de Xiaomi global (lista hecha con un Xiaomi 17 Ultra, HyperOS 4).
+     * Solo aparece lo que este instalado, asi que en la tablet no estorba.
+     */
+    private fun phone(): List<Pair<String, Int>> {
+        fun group(why: Int, vararg pkgs: String) = pkgs.map { it to why }
+        return group(
+            R.string.db_preload,
+            "cn.wps.moffice_eng", "cn.wps.xiaomi.abroad.lite", "com.alibaba.aliexpresshd",
+            "com.amazon.appmanager", "com.amazon.mShop.android.shopping", "com.amazon.mp3",
+            "com.facebook.katana", "com.instagram.android", "com.king.candycrushsaga",
+            "com.linkedin.android", "com.netflix.mediaclient", "com.opera.app.news",
+            "com.spotify.music", "com.zhiliaoapp.musically", "com.booking",
+        ) + group(R.string.db_facebook, "com.facebook.appmanager", "com.facebook.services", "com.facebook.system") +
+            group(R.string.db_xiaomi_ads, "com.miui.msa.global", "com.miui.analytics", "com.miui.misightservice", "com.miui.bugreport") +
+            group(
+                R.string.db_xiaomi_app,
+                "com.miui.android.fashiongallery", "com.mi.global.bbs", "com.mi.global.shop", "com.xiaomi.mipicks",
+                "com.xiaomi.discover", "com.miui.yellowpage", "com.miui.miservice",
+                "com.mi.globalbrowser", "com.miui.player", "com.miui.videoplayer", "com.miui.huanji",
+                "com.miui.compass", "com.xiaomi.calendar", "com.xiaomi.smarthome",
+            ) + group(
+                R.string.db_google_extra,
+                "com.google.android.apps.magazines", "com.google.android.videos",
+                "com.google.android.apps.subscriptions.red", "com.google.android.apps.tachyon", "com.google.android.feedback",
+            ) + group(R.string.db_microsoft, "com.microsoft.appmanager", "com.microsoft.deviceintegrationservice") +
+            group(R.string.db_carrier, "com.miui.cotaservice", "com.orange.update")
+    }
+
+    /** SUSPENDED: congelada con "pm suspend" (no se abre ni avisa); es lo unico que HyperOS 4 deja hacer con las apps de sistema. */
+    /** RESTRICTED: ni eso deja (MiSight, COTA...): se cierra y se le niega funcionar en segundo plano. */
+    enum class State { ACTIVE, REMOVED, DISABLED, SUSPENDED, RESTRICTED }
 
     /** [disable]: como se quito (o se quitaria): desactivandolo en vez de desinstalarlo para el usuario. */
     data class Item(val pkg: String, val label: String?, @StringRes val why: Int?, val state: State, val disable: Boolean)
@@ -61,20 +92,27 @@ object Debloat {
         val all = list("pm list packages -u") ?: return null
         val system = list("pm list packages -s -u") ?: emptySet()
         val disabled = list("pm list packages -d") ?: emptySet()
+        val suspended = suspended()
 
         val seen = prefs.getStringSet("seen", emptySet())!!.toMutableSet()
         val disabledOrigin = prefs.getStringSet("disabledOrigin", emptySet())!!.toMutableSet()
         seen += system.filter { it !in installed }
         seen += disabled
+        seen += suspended
         disabledOrigin += disabled
         prefs.edit().putStringSet("seen", seen).putStringSet("disabledOrigin", disabledOrigin).apply()
 
         val whys = known.toMap()
         val pkgs = (known.map { it.first } + seen).distinct().filter { it in all }
+        // De lo que sigue puesto y sin congelar, cuales tienen negado el segundo plano.
+        val candidates = pkgs.filter { it in installed && it !in disabled && it !in suspended && it in whys }
+        val restricted = restricted(candidates)
         return pkgs.map { pkg ->
             val state = when {
                 pkg !in installed -> State.REMOVED
                 pkg in disabled -> State.DISABLED
+                pkg in suspended -> State.SUSPENDED
+                pkg in restricted -> State.RESTRICTED
                 else -> State.ACTIVE
             }
             Item(pkg, label(ctx, pkg), whys[pkg], state, disable = pkg in disabledOrigin && pkg !in whys)
@@ -85,13 +123,52 @@ object Debloat {
     fun restore(item: Item): String? = when (item.state) {
         State.REMOVED -> Bridge.exec("cmd package install-existing --user 0 ${item.pkg}")
         State.DISABLED -> Bridge.exec("pm enable --user 0 ${item.pkg}")
+        State.SUSPENDED -> Bridge.exec("pm unsuspend --user 0 ${item.pkg}; " + background(item.pkg, "default"))
+        State.RESTRICTED -> Bridge.exec(background(item.pkg, "default"))
         State.ACTIVE -> ""
     }
 
     /** Lo vuelve a quitar como se quito: desactivado o desinstalado para el usuario (sigue en /system). */
-    fun remove(item: Item): String? =
-        if (item.disable) Bridge.exec("pm disable-user --user 0 ${item.pkg}")
-        else Bridge.exec("pm uninstall --user 0 ${item.pkg}")
+    fun remove(item: Item): String? {
+        if (item.disable) return Bridge.exec("pm disable-user --user 0 ${item.pkg}")
+        val r = Bridge.exec("pm uninstall --user 0 ${item.pkg}")
+        // HyperOS 4 no deja quitar apps de sistema sin root ("only root can delete system app"):
+        // se congela, que tambien la deja sin abrirse, sin avisos y sin icono util.
+        // Congelar no para sus servicios: ademas se cierra y se le niega el segundo plano y el
+        // mantener el movil despierto. Algunas (MiSight, COTA) ni se dejan congelar: les queda esto.
+        if (r != null && r.contains("Failure")) {
+            return Bridge.exec("pm suspend --user 0 ${item.pkg}; am force-stop ${item.pkg}; " + background(item.pkg, "ignore"))
+        }
+        return r
+    }
+
+    /** Ordenes que dan ([mode] "default") o niegan ("ignore") a un paquete el segundo plano y los bloqueos de suspension. */
+    private fun background(pkg: String, mode: String): String =
+        listOf("RUN_ANY_IN_BACKGROUND", "RUN_IN_BACKGROUND", "WAKE_LOCK")
+            .joinToString("; ") { "cmd appops set $pkg $it $mode" }
+
+    /** De [pkgs], los que tienen negado el segundo plano. */
+    private fun restricted(pkgs: List<String>): Set<String> {
+        if (pkgs.isEmpty()) return emptySet()
+        val out = Bridge.exec(
+            pkgs.joinToString("; ") { "echo \"$it \$(cmd appops get $it RUN_ANY_IN_BACKGROUND)\"" },
+            15_000,
+        ) ?: return emptySet()
+        return out.lineSequence().filter { it.contains("ignore") }.map { it.substringBefore(' ') }.toSet()
+    }
+
+    /** Paquetes congelados (suspendidos) para el usuario 0, leidos del volcado del gestor de paquetes. */
+    private fun suspended(): Set<String> {
+        val out = Bridge.exec("dumpsys package packages | grep -E '^  Package |User 0:.*suspended=true'", 20_000)
+            ?: return emptySet()
+        val set = mutableSetOf<String>()
+        var cur: String? = null
+        for (l in out.lineSequence()) {
+            if (l.startsWith("  Package [")) cur = l.substringAfter('[').substringBefore(']')
+            else if (l.contains("suspended=true")) cur?.let { set += it }
+        }
+        return set
+    }
 
     private fun list(cmd: String): Set<String>? = Bridge.exec(cmd, 15_000)
         ?.lineSequence()

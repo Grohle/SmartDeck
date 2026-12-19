@@ -29,6 +29,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.darkColorScheme
 import top.yukonga.miuix.kmp.theme.lightColorScheme
 import com.smartdeck.app.R
+import com.smartdeck.app.sys.Device
 import com.smartdeck.app.sys.Updater
 
 class MainActivity : ComponentActivity() {
@@ -38,7 +39,10 @@ class MainActivity : ComponentActivity() {
         askNotifications()
         setContent {
             MiuixTheme(colors = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
-                var tab by rememberSaveable { mutableIntStateOf(0) }
+                // En el movil la Lupa va primero y el escritorio (pensado para tablet) despues del debloat.
+                val order = remember { if (Device.isPhone) listOf(1, 2, 0, 3) else listOf(0, 1, 2, 3) }
+                // "tab" (0 Deck, 1 Lupa, 2 Debloat, 3 Ajustes) abre una pestana concreta (atajos y pruebas por adb).
+                var tab by rememberSaveable { mutableIntStateOf(intent.getIntExtra("tab", order[0])) }
                 if (tab > 3) tab = 3
                 // Los desplegables y dialogos de miuix registran aqui su "atras"; sin esto se cierran con error.
                 val navOwner = remember {
@@ -50,10 +54,15 @@ class MainActivity : ComponentActivity() {
                 Scaffold(
                     bottomBar = {
                         NavigationBar {
-                            NavigationBarItem(tab == 0, { tab = 0 }, ImageVector.vectorResource(R.drawable.ic_set_deck), stringResource(R.string.tab_deck))
-                            NavigationBarItem(tab == 1, { tab = 1 }, ImageVector.vectorResource(R.drawable.ic_set_search), stringResource(R.string.app_lupa))
-                            NavigationBarItem(tab == 2, { tab = 2 }, ImageVector.vectorResource(R.drawable.ic_set_debloat), stringResource(R.string.tab_debloat))
-                            NavigationBarItem(tab == 3, { tab = 3 }, ImageVector.vectorResource(R.drawable.ic_set_settings), stringResource(R.string.tab_settings))
+                            for (t in order) {
+                                val (icon, label) = when (t) {
+                                    0 -> R.drawable.ic_set_deck to R.string.tab_deck
+                                    1 -> R.drawable.ic_set_search to R.string.app_lupa
+                                    2 -> R.drawable.ic_set_debloat to R.string.tab_debloat
+                                    else -> R.drawable.ic_set_settings to R.string.tab_settings
+                                }
+                                NavigationBarItem(tab == t, { tab = t }, ImageVector.vectorResource(icon), stringResource(label))
+                            }
                         }
                     },
                 ) { padding: PaddingValues ->
