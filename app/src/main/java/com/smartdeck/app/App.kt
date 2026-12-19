@@ -53,6 +53,8 @@ class App : Application() {
                 HomeSwipe.sync(this)
                 // El sistema olvida la salida de sonido elegida cuando cae el puente.
                 com.smartdeck.app.dex.Audio.reapply(this)
+                // Fuera el aviso fijo "SmartDeck se muestra sobre otras aplicaciones" (es del sistema).
+                Bridge.wm("quiet-overlay $packageName")?.let { android.util.Log.i("SmartDeck", "aviso de capas: $it") }
             }
             AutoBridge.authorizeIfNeeded()
         }

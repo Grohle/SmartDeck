@@ -565,11 +565,47 @@ public final class Daemon {
      *                              y deja las apps por encima
      * Devuelve "ok", la lista, o "ERR motivo".
      */
+    /**
+     * Silencia el aviso fijo "X se muestra sobre otras aplicaciones" que pone el sistema mientras
+     * una app tiene capas flotantes. Es un canal del paquete "android" (uno por app): se deja en
+     * importancia NONE como si lo hubiera apagado el usuario, sin tocar las notificaciones de la
+     * propia app. NotificationManagerService admite al shell para esto.
+     */
+    private static String quietOverlayNotice(String pkg) {
+        try {
+            IBinder b = (IBinder) Class.forName("android.os.ServiceManager")
+                    .getMethod("getService", String.class).invoke(null, "notification");
+            Object nm = Class.forName("android.app.INotificationManager$Stub")
+                    .getMethod("asInterface", IBinder.class).invoke(null, b);
+            String id = "com.android.server.wm.AlertWindowNotification - " + pkg;
+            // El sistema borra el canal cada vez que la app se queda sin capas y lo recupera al
+            // volver a avisar; borrado no se deja cambiar. Asi que primero se recupera (crearlo de
+            // nuevo lo hace) y luego se apaga. Leerlo no se le permite al shell; esto si.
+            android.app.NotificationChannel ch = new android.app.NotificationChannel(
+                    id, pkg, android.app.NotificationManager.IMPORTANCE_MIN);
+            ch.setGroup("com.android.server.wm.AlertWindowNotification - ");
+            Class<?> slice = Class.forName("android.content.pm.ParceledListSlice");
+            nm.getClass().getMethod("createNotificationChannelsForPackage", String.class, int.class, slice)
+                    .invoke(nm, "android", 1000, slice.getConstructor(java.util.List.class)
+                            .newInstance(java.util.Collections.singletonList(ch)));
+            ch.setImportance(android.app.NotificationManager.IMPORTANCE_NONE);
+            ch.setShowBadge(false);
+            nm.getClass().getMethod("updateNotificationChannelForPackage", String.class, int.class,
+                    android.app.NotificationChannel.class).invoke(nm, "android", 1000, ch);
+            return "ok";
+        } catch (java.lang.reflect.InvocationTargetException e) {
+            return "ERR " + e.getCause();
+        } catch (Throwable t) {
+            return "ERR " + t;
+        }
+    }
+
     private static String wm(String command) {
         try {
             String[] a = command.trim().split(" ");
             if (a[0].equals("gesture")) return gestureConfig(a);
             if (a[0].equals("edge")) return edgeConfig(a);
+            if (a[0].equals("quiet-overlay")) return quietOverlayNotice(a[1]);
             Object atm = atm();
             if (a[0].equals("move")) {
                 // Solo mover o cambiar el tamano de una ventana que ya lo es, sin comprobaciones:
