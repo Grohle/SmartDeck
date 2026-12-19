@@ -44,6 +44,10 @@ class DexHostActivity : ComponentActivity(), SurfaceHolder.Callback {
     @Volatile
     private var busy = false
 
+    /** Densidad normal del aparato (no la de la pantalla virtual): de ella sale la recomendada. */
+    private val hostDpi: Int
+        get() = android.content.res.Resources.getSystem().displayMetrics.densityDpi
+
     /** Reintenta crear la pantalla mientras el puente termina de arrancar (AutoBridge tarda un poco). */
     private val retry = object : Runnable {
         override fun run() {
@@ -139,7 +143,7 @@ class DexHostActivity : ComponentActivity(), SurfaceHolder.Callback {
         val id = displayId
         if (id >= 0) {
             App.io.execute {
-                Bridge.displayResize(id, width, height, Dex.densityFor(width, height))
+                Bridge.displayResize(id, width, height, Dex.densityFor(width, height, hostDpi = hostDpi))
                 Bridge.displaySurface(id, surface)
             }
             return
@@ -148,10 +152,10 @@ class DexHostActivity : ComponentActivity(), SurfaceHolder.Callback {
         busy = true
         val w = width
         val h = height
-        android.util.Log.i("SmartDeck", "pantalla virtual: crear ${w}x$h (dpi ${Dex.densityFor(w, h)})")
+        android.util.Log.i("SmartDeck", "pantalla virtual: crear ${w}x$h (dpi ${Dex.densityFor(w, h, hostDpi = hostDpi)})")
         App.io.execute {
             val hz = display?.refreshRate ?: 90f
-            val out = Bridge.displayCreate(surface, w, h, Dex.densityFor(w, h), hz)
+            val out = Bridge.displayCreate(surface, w, h, Dex.densityFor(w, h, hostDpi = hostDpi), hz)
             busy = false
             android.util.Log.i("SmartDeck", "pantalla virtual: resultado ${out ?: "sin puente"}")
             val newId = out?.takeIf { it.startsWith("ok") }?.substringAfter(' ')?.toIntOrNull()
@@ -233,6 +237,11 @@ class DexHostActivity : ComponentActivity(), SurfaceHolder.Callback {
         /** Sale del escritorio virtual a la tablet normal (boton de la barra de tareas). */
         fun exit() {
             current?.get()?.let { a -> a.runOnUiThread { a.finish() } }
+        }
+
+        /** La escala del escritorio cambio: la pantalla virtual se reajusta a la nueva densidad. */
+        fun rescale() {
+            current?.get()?.let { a -> a.runOnUiThread { a.syncDisplay() } }
         }
     }
 }

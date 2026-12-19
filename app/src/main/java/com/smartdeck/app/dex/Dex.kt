@@ -44,7 +44,10 @@ object DexPrefs {
 
     private fun <T> change(block: () -> T): T = block().also { revision.intValue++ }
 
-    /** Tamano de la interfaz en el monitor: 1 = como un PC a 1080p; mayor = todo mas grande. */
+    /**
+     * Tamano de la interfaz en el monitor respecto al recomendado para su tamano (ver
+     * Dex.densityFor): 1 = el recomendado; mayor = todo mas grande.
+     */
     var scale: Float
         get() = p.getFloat("dexScale", 1f)
         set(v) = change { p.edit().putFloat("dexScale", v).apply() }
@@ -193,12 +196,16 @@ object Dex {
     private const val SIMULATED = "overlay_display_devices"
     private const val GESTURE_LINE = "hide_gesture_line"
     private const val FORCE_RESIZABLE = "force_resizable_activities"
+    /** Ajuste seguro de Android 16+: 1 = los monitores duplican la pantalla y no admiten apps. */
+    private const val MIRROR = "mirror_built_in_display"
     private const val PAD_NAME = "SmartDeck Touchpad"
     private const val LOG = "/data/local/tmp/smartdeck-display.log"
     private const val NOTIFY_CHANNEL = "pantallas"
     private val main = Handler(Looper.getMainLooper())
     private lateinit var app: Context
     private val bars = HashMap<Int, Taskbar>()
+    /** Monitores en modo duplicar con su escritorio en una pantalla virtual (ver MonitorHost), por id fisico. */
+    private val hosts = HashMap<Int, MonitorHost>()
     private val notified = HashSet<Int>()
     private var tabletEdge: View? = null
     private var anchor: View? = null
@@ -231,14 +238,17 @@ object Dex {
             DexHostActivity.exit()
             return
         }
-        main.post {
-            if (displayId !in mirrored) mirrored.add(displayId)
-            bars.remove(displayId)?.detach()
-            sync()
-        }
+        // Un monitor alojado: lo que se pasa a duplicar es el monitor fisico.
+        val physical = hosts.entries.firstOrNull { it.value.virtualId == displayId }?.key
         quick {
             for (w in Windows.all().orEmpty().filter { it.display == displayId }) {
                 if (w.isDesktop) Windows.close(w) else Windows.moveToDisplay(w, Display.DEFAULT_DISPLAY)
+            }
+            main.post {
+                val id = physical ?: displayId
+                if (id !in mirrored) mirrored.add(id)
+                bars.remove(displayId)?.detach()
+                sync()
             }
         }
     }
@@ -261,6 +271,7 @@ object Dex {
         set(v) {
             App.prefs.edit().putBoolean("dexEnabled", v).apply()
             Sys.put(app, Table.GLOBAL, FORCE_DESKTOP, if (v) "1" else "0")
+            extend(v)
             main.post { sync() }
         }
 
@@ -310,9 +321,14 @@ object Dex {
     fun start(context: Context) {
         app = context.applicationContext
         if (enabled && Sys.canWriteSecure(app)) Sys.put(app, Table.GLOBAL, FORCE_DESKTOP, "1")
+        extend(enabled)
         val dm = app.getSystemService(DisplayManager::class.java)
         dm.registerDisplayListener(object : DisplayManager.DisplayListener {
-            override fun onDisplayAdded(displayId: Int) = sync()
+            override fun onDisplayAdded(displayId: Int) {
+                // HyperOS puede volver a poner el monitor a duplicar al enchufarlo.
+                extend(enabled)
+                sync()
+            }
             override fun onDisplayRemoved(displayId: Int) = sync()
             override fun onDisplayChanged(displayId: Int) {
                 bars[displayId]?.onDisplayChanged()
@@ -325,10 +341,44 @@ object Dex {
     fun refresh() {
         main.post {
             if (enabled && Sys.canWriteSecure(app)) Sys.put(app, Table.GLOBAL, FORCE_DESKTOP, "1")
+            extend(enabled)
             addAnchor()
             sync()
             bars.values.forEach { it.adapt() }
         }
+    }
+
+    /**
+     * Android 16+ (HyperOS 3/4 en el movil) trae los monitores en modo duplicar: la pantalla no
+     * admite apps y el escritorio no puede abrirse en ella (la barra sale, los iconos y las apps
+     * no). Con el escritorio activado se pasa a pantalla extendida; al desactivarlo se deja como
+     * estaba. Basta el permiso WRITE_SECURE_SETTINGS de la app, sin el puente.
+     */
+    private fun extend(on: Boolean) {
+        if (!Sys.canWriteSecure(app)) return
+        val saved = App.prefs.getString("dexMirrorBefore", null)
+        // Es un ajuste oculto: la app puede escribirlo pero no siempre leerlo (null).
+        val before = Sys.get(app, Table.SECURE, MIRROR)
+        try {
+            if (on) {
+                if (before == "0") return
+                if (Settings.Secure.putString(app.contentResolver, MIRROR, "0")) {
+                    if (saved == null) App.prefs.edit().putString("dexMirrorBefore", before ?: "1").apply()
+                    Log.i("SmartDeck", "monitores: de duplicar (${before ?: "?"}) a extendido")
+                }
+            } else if (saved != null) {
+                Settings.Secure.putString(app.contentResolver, MIRROR, saved)
+                App.prefs.edit().remove("dexMirrorBefore").apply()
+            }
+        } catch (e: Exception) {
+            Log.w("SmartDeck", "no se pudo cambiar $MIRROR", e)
+        }
+    }
+
+    /** Reajusta el escritorio virtual (si esta abierto) a la escala elegida. */
+    fun rescaleVirtual() {
+        DexHostActivity.rescale()
+        main.post { hosts.values.forEach { it.rescale() } }
     }
 
     /** Las preferencias de aspecto cambiaron: se rehacen las barras. */
@@ -371,7 +421,18 @@ object Dex {
         // Las que el usuario paso a duplicar (ver exitDesktop) se quedan sin escritorio hasta que
         // se desconecten o se vuelva a pedir.
         mirrored.retainAll(all.map { it.displayId }.toSet())
-        val now = if (enabled && canDraw) all.filter { isExternal(it) && it.displayId !in mirrored } else emptyList()
+        val external = if (enabled && canDraw) all.filter { isExternal(it) && it.displayId !in mirrored } else emptyList()
+        // Los monitores que no admiten apps llevan el escritorio en una pantalla virtual propia.
+        val (hosted, now) = external.partition { MonitorHost.needed(app, it) }
+        for (gone in hosts.keys - hosted.map { it.displayId }.toSet()) hosts.remove(gone)?.detach()
+        for (d in hosted) if (d.displayId !in hosts) {
+            try {
+                hosts[d.displayId] = MonitorHost(app, d).also { it.attach() }
+                notifyExternal(d.displayId)
+            } catch (e: Exception) {
+                Log.w("SmartDeck", "No se pudo alojar el escritorio del monitor ${d.displayId}", e)
+            }
+        }
         val ids = now.map { it.displayId }.toSet()
         val seen = all.joinToString { d ->
             val size = android.graphics.Point().also { @Suppress("DEPRECATION") d.getRealSize(it) }
@@ -397,9 +458,9 @@ object Dex {
         }
         displays.clear()
         displays.addAll(ids.sorted())
-        gestureLine(ids.isNotEmpty())
+        gestureLine(ids.isNotEmpty() || hosts.isNotEmpty())
         resizable(ids.isNotEmpty())
-        if (ids.isEmpty()) {
+        if (ids.isEmpty() && hosts.isEmpty()) {
             // Sin monitor, ningun dispositivo de entrada debe quedar apuntando a una pantalla que ya no existe.
             removeTabletEdge()
             Touchpad.hide()
@@ -552,12 +613,30 @@ object Dex {
     // ------------------------------------------------------------------ adaptar al monitor
 
     /**
-     * Densidad para que la interfaz tenga en el monitor un tamano de escritorio: a 1080p equivale
-     * al 100 % de un PC, y crece en proporcion a la resolucion (1440p, 4K...) y a la escala elegida.
+     * Densidad para que la interfaz tenga en el monitor un tamano de escritorio comodo, por la
+     * escala elegida (1 = la recomendada).
+     *
+     * La recomendada parte de la resolucion (1080p = un PC al 100 %) y se corrige con el tamano
+     * fisico que el monitor declara ([xdpi], de su EDID): un 24" a 1080p queda igual, uno
+     * portatil de 15" sube y uno de 32" a 4K deja mas espacio, como haria Windows. Sin datos
+     * fisicos creibles se queda en la de la resolucion.
+     *
+     * [hostDpi] es para el escritorio virtual dentro del propio aparato: se ve de cerca, asi que
+     * nunca baja de tres cuartos de la densidad normal del aparato (en un movil, a la de
+     * resolucion todo quedaba diminuto).
      */
-    fun densityFor(width: Int, height: Int): Int {
-        val base = min(width, height) / 1080f * 160f * DexPrefs.scale
-        return base.roundToInt().coerceIn(110, 520)
+    fun densityFor(width: Int, height: Int, xdpi: Float = 0f, hostDpi: Int = 0): Int =
+        (recommendedDensity(width, height, xdpi, hostDpi) * DexPrefs.scale).roundToInt().coerceIn(110, 640)
+
+    fun recommendedDensity(width: Int, height: Int, xdpi: Float = 0f, hostDpi: Int = 0): Float {
+        val byRes = min(width, height) / 1080f * 160f
+        if (hostDpi > 0) return maxOf(byRes, hostDpi * 0.75f)
+        val inches = kotlin.math.hypot(width.toFloat(), height.toFloat()) / xdpi
+        if (xdpi !in 50f..400f || inches !in 10f..100f) return byRes
+        // 92 ppp fisicos = un 24" a 1080p, donde 1 dp = 1 px. Se mira desde mas lejos cuanto mas
+        // grande es la pantalla, pero no en proporcion: de ahi la raiz.
+        val physical = xdpi * 160f / 92f * kotlin.math.sqrt(inches / 24f)
+        return physical.coerceIn(byRes * 0.85f, byRes * 1.5f)
     }
 
     /**
@@ -565,8 +644,10 @@ object Dex {
      * Devuelve true si cambio algo (la barra debe rehacerse).
      */
     fun adapt(display: Display): Boolean {
-        // Las simuladas y la virtual (FLAG_PRESENTATION) no tienen modos ni densidad que ajustar.
-        if (display.flags and Display.FLAG_PRESENTATION != 0) return false
+        // La virtual la ajusta DexHostActivity al crearla. Los monitores reales tambien llevan
+        // FLAG_PRESENTATION, asi que no vale para distinguirlos.
+        if (display.displayId == virtualId || display.name.startsWith("SmartDesk")) return false
+        if (display.displayId in hosts) return false
         if (!Bridge.isAlive) return false
         var changed = false
         val id = display.displayId
@@ -581,8 +662,8 @@ object Dex {
             }
         }
         val size = android.graphics.Point().also { @Suppress("DEPRECATION") display.getRealSize(it) }
-        val want = densityFor(size.x, size.y)
         val metrics = android.util.DisplayMetrics().also { @Suppress("DEPRECATION") display.getRealMetrics(it) }
+        val want = densityFor(size.x, size.y, metrics.xdpi)
         if (kotlin.math.abs(metrics.densityDpi - want) > 2) {
             Bridge.exec("wm density $want -d $id")
             Log.i("SmartDeck", "pantalla $id ${size.x}x${size.y}: densidad ${metrics.densityDpi} -> $want")

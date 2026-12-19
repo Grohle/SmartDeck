@@ -38,7 +38,8 @@
     <!-- Deck: external desktop look -->
     <string name="st_external_look">External desktop appearance</string>
     <string name="ui_size">Interface size</string>
-    <string name="ui_size_sum">Computed from each monitor\'s resolution; 100 % matches a 1080p PC</string>
+    <string name="ui_size_sum">Fitted to each screen\'s size and resolution; pick more or less if you prefer</string>
+    <string name="ui_size_recommended">100 % (recommended)</string>
     <string name="wallpaper">Wallpaper</string>
     <string name="wallpaper_custom">Own image…</string>
     <string name="wallpaper_read_fail">Could not read that image</string>

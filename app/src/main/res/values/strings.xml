@@ -38,7 +38,8 @@
     <!-- Deck: aspecto del escritorio externo -->
     <string name="st_external_look">Aspecto del escritorio externo</string>
     <string name="ui_size">Tamaño de la interfaz</string>
-    <string name="ui_size_sum">Se calcula según la resolución de cada monitor; 100 % equivale a un PC a 1080p</string>
+    <string name="ui_size_sum">Se ajusta al tamaño y resolución de cada pantalla; elige más o menos si lo prefieres</string>
+    <string name="ui_size_recommended">100 % (recomendado)</string>
     <string name="wallpaper">Fondo de pantalla</string>
     <string name="wallpaper_custom">Imagen propia…</string>
     <string name="wallpaper_read_fail">No se pudo leer esa imagen</string>

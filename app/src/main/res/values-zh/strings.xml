@@ -38,7 +38,8 @@
     <!-- Deck：外接桌面的外观 -->
     <string name="st_external_look">外接桌面外观</string>
     <string name="ui_size">界面大小</string>
-    <string name="ui_size_sum">按每台显示器的分辨率计算；100 % 相当于 1080p 的电脑</string>
+    <string name="ui_size_sum">按每块屏幕的尺寸和分辨率自动调整；也可以调大或调小</string>
+    <string name="ui_size_recommended">100 %（推荐）</string>
     <string name="wallpaper">壁纸</string>
     <string name="wallpaper_custom">自定义图片…</string>
     <string name="wallpaper_read_fail">无法读取该图片</string>

@@ -159,15 +159,6 @@ fun DeckScreen(onOpenSettings: () -> Unit = {}) {
                 Column(PageWidth) {
                 Card(CardMargin) {
                     val dp = DexPrefs.revision.intValue
-                    val scales = listOf(0.85f, 1f, 1.15f, 1.3f, 1.5f, 1.75f)
-                    val scale = remember(dp) { DexPrefs.scale }
-                    SuperDropdown(
-                        items = scales.map { "${(it * 100).toInt()} %" },
-                        selectedIndex = scales.indexOfFirst { kotlin.math.abs(it - scale) < 0.01f }.coerceAtLeast(0),
-                        title = stringResource(R.string.ui_size),
-                        summary = stringResource(R.string.ui_size_sum),
-                        onSelectedIndexChange = { DexPrefs.scale = scales[it]; Dex.refresh() },
-                    )
                     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
                         if (uri != null && !Wallpapers.import(context, uri)) say(context.getString(R.string.wallpaper_read_fail))
                     }
@@ -378,6 +369,17 @@ fun DeckScreen(onOpenSettings: () -> Unit = {}) {
                         stringResource(R.string.displays_connected),
                         if (Dex.displays.isEmpty()) stringResource(R.string.displays_none)
                         else Dex.displays.size.toString(),
+                    )
+                    // Tamano de la interfaz a mano de todos: 100 % es el recomendado para cada pantalla.
+                    val scales = listOf(0.7f, 0.85f, 1f, 1.15f, 1.3f, 1.5f, 1.75f)
+                    val scale = remember(DexPrefs.revision.intValue) { DexPrefs.scale }
+                    val recommended = stringResource(R.string.ui_size_recommended)
+                    SuperDropdown(
+                        items = scales.map { if (it == 1f) recommended else "${(it * 100).toInt()} %" },
+                        selectedIndex = scales.indexOfFirst { kotlin.math.abs(it - scale) < 0.01f }.let { if (it < 0) 2 else it },
+                        title = stringResource(R.string.ui_size),
+                        summary = stringResource(R.string.ui_size_sum),
+                        onSelectedIndexChange = { DexPrefs.scale = scales[it]; Dex.refresh(); Dex.rescaleVirtual() },
                     )
                     if (Dex.mirrored.isNotEmpty()) {
                         // Monitores que se pusieron a duplicar desde su barra de tareas.

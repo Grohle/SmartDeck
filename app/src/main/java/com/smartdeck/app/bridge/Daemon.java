@@ -923,6 +923,7 @@ public final class Daemon {
                     try { vd.getClass().getMethod("release").invoke(vd); } catch (Throwable ignored) {}
                     VDISPLAYS.remove(id);
                 }
+                if (touchDisplay == id) touchStop();
                 return "ok";
             }
             if (vd == null) return "ERR no existe la pantalla " + id;
@@ -1118,16 +1119,213 @@ public final class Daemon {
 
     /** Inyecta un evento de la app en una pantalla (virtual o real). Si falla, se pierde ese evento. */
     private static void inject(int displayId, android.view.InputEvent ev) {
-        try {
-            if (displayId < 0) return;
-            synchronized (Daemon.class) {
-                if (injectMethod == null) initInjector();
+        if (displayId < 0) return;
+        if (!injectBlocked) {
+            try {
+                synchronized (Daemon.class) {
+                    if (injectMethod == null) initInjector();
+                }
+                if (setDisplayId != null) setDisplayId.invoke(ev, displayId);
+                if (injectThreeArgs) injectMethod.invoke(inputManager, ev, 0, -1);
+                else injectMethod.invoke(inputManager, ev, 0);
+                return;
+            } catch (java.lang.reflect.InvocationTargetException e) {
+                // HyperOS sin "Depuracion USB (ajustes de seguridad)" niega inyectar al shell.
+                if (!(e.getCause() instanceof SecurityException)) return;
+                injectBlocked = true;
+                System.out.println("smartdeck bridge: inyeccion denegada; toques por uinput");
+            } catch (Throwable ignored) {
+                return;
             }
-            if (setDisplayId != null) setDisplayId.invoke(ev, displayId);
-            if (injectThreeArgs) injectMethod.invoke(inputManager, ev, 0, -1);
-            else injectMethod.invoke(inputManager, ev, 0);
-        } catch (Throwable ignored) {
         }
+        touchFallback(displayId, ev);
+    }
+
+    // ------------------------------------------------- pantalla tactil virtual (sin inyeccion)
+
+    /** El sistema no deja inyectar eventos al shell: se usa una pantalla tactil uinput. */
+    private static volatile boolean injectBlocked;
+    static final String TOUCH_PORT = "smartdeck/touch";
+    private static java.lang.Process touch;
+    private static java.io.OutputStream touchIn;
+    private static int touchDisplay = -1, touchW, touchH;
+    private static final int SLOTS = 10;
+    private static int trackingSeq = 1;
+
+    /** Teclas de Android que tambien sabe pulsar la pantalla tactil virtual (codigo Linux). */
+    private static int linuxKey(int keyCode) {
+        switch (keyCode) {
+            case android.view.KeyEvent.KEYCODE_BACK: return 158;
+            case android.view.KeyEvent.KEYCODE_ESCAPE: return 1;
+            case android.view.KeyEvent.KEYCODE_ENTER: return 28;
+            case android.view.KeyEvent.KEYCODE_DEL: return 14;
+            case android.view.KeyEvent.KEYCODE_TAB: return 15;
+            case android.view.KeyEvent.KEYCODE_DPAD_UP: return 103;
+            case android.view.KeyEvent.KEYCODE_DPAD_DOWN: return 108;
+            case android.view.KeyEvent.KEYCODE_DPAD_LEFT: return 105;
+            case android.view.KeyEvent.KEYCODE_DPAD_RIGHT: return 106;
+            default: return -1;
+        }
+    }
+
+    private static final int[] TOUCH_KEYS = {330, 158, 1, 28, 14, 15, 103, 108, 105, 106};
+
+    /** Crea (o rehace al cambiar de pantalla o de tamano) la pantalla tactil de [displayId]. */
+    private static synchronized boolean touchFor(int displayId) {
+        int w, h;
+        String uid;
+        try {
+            android.view.Display d = ((android.hardware.display.DisplayManager) displayManager()).getDisplay(displayId);
+            if (d == null) return false;
+            android.graphics.Point p = new android.graphics.Point();
+            d.getRealSize(p);
+            w = p.x;
+            h = p.y;
+            uid = (String) d.getClass().getMethod("getUniqueId").invoke(d);
+        } catch (Throwable t) {
+            System.out.println("smartdeck bridge: tactil virtual: " + t);
+            return false;
+        }
+        if (touch != null && touch.isAlive() && touchDisplay == displayId && touchW == w && touchH == h) return true;
+        touchStop();
+        // La asociacion va antes del alta: el dispositivo nace ya atado a esa pantalla.
+        String err = associate(true, TOUCH_PORT, uid);
+        if (err != null) System.out.println("smartdeck bridge: tactil virtual -> " + uid + ": " + err);
+        try {
+            touch = new ProcessBuilder("uinput", "-").redirectErrorStream(true).start();
+            CHILDREN.add(touch);
+            touchIn = touch.getOutputStream();
+            final InputStream out = touch.getInputStream();
+            Thread drain = new Thread(() -> {
+                try {
+                    byte[] buf = new byte[1024];
+                    while (out.read(buf) > 0) { /* se descarta */ }
+                } catch (Exception ignored) {
+                }
+            });
+            drain.setDaemon(true);
+            drain.start();
+            StringBuilder keys = new StringBuilder();
+            for (int i = 0; i < TOUCH_KEYS.length; i++) keys.append(i > 0 ? "," : "").append(TOUCH_KEYS[i]);
+            // 100 EVBIT (EV_KEY, EV_ABS), 101 KEYBIT, 103 ABSBIT (slot, x, y, tracking id), 110 PROPBIT (directa).
+            String register = "{\"id\":2,\"command\":\"register\",\"name\":\"SmartDeck Touch\","
+                    + "\"vid\":6353,\"pid\":20002,\"bus\":\"usb\",\"port\":\"" + TOUCH_PORT + "\","
+                    + "\"configuration\":[{\"type\":100,\"data\":[1,3]},"
+                    + "{\"type\":101,\"data\":[" + keys + "]},"
+                    + "{\"type\":103,\"data\":[47,53,54,57]},"
+                    + "{\"type\":110,\"data\":[1]}],"
+                    + "\"abs_info\":["
+                    + "{\"code\":47,\"info\":{\"value\":0,\"minimum\":0,\"maximum\":" + (SLOTS - 1) + ",\"fuzz\":0,\"flat\":0,\"resolution\":0}},"
+                    + "{\"code\":53,\"info\":{\"value\":0,\"minimum\":0,\"maximum\":" + (w - 1) + ",\"fuzz\":0,\"flat\":0,\"resolution\":0}},"
+                    + "{\"code\":54,\"info\":{\"value\":0,\"minimum\":0,\"maximum\":" + (h - 1) + ",\"fuzz\":0,\"flat\":0,\"resolution\":0}},"
+                    + "{\"code\":57,\"info\":{\"value\":0,\"minimum\":0,\"maximum\":65535,\"fuzz\":0,\"flat\":0,\"resolution\":0}}]}\n";
+            touchIn.write(register.getBytes("UTF-8"));
+            touchIn.flush();
+            touchDisplay = displayId;
+            touchW = w;
+            touchH = h;
+            // Android tarda un poco en dar de alta el dispositivo: el primer toque se perderia.
+            Thread.sleep(300);
+            System.out.println("smartdeck bridge: tactil virtual en " + displayId + " (" + w + "x" + h + ")");
+            return true;
+        } catch (Throwable t) {
+            System.out.println("smartdeck bridge: tactil virtual: " + t);
+            touchStop();
+            return false;
+        }
+    }
+
+    private static synchronized void touchStop() {
+        try {
+            if (touchIn != null) touchIn.close();
+        } catch (Exception ignored) {
+        }
+        if (touch != null) touch.destroy();
+        touch = null;
+        touchIn = null;
+        touchDisplay = -1;
+    }
+
+    private static synchronized void touchEvents(java.util.List<Integer> ev) {
+        if (touchIn == null || ev.isEmpty()) return;
+        StringBuilder sb = new StringBuilder("{\"id\":2,\"command\":\"inject\",\"events\":[");
+        for (int i = 0; i < ev.size(); i++) sb.append(i > 0 ? "," : "").append(ev.get(i));
+        sb.append("]}\n");
+        try {
+            touchIn.write(sb.toString().getBytes("UTF-8"));
+            touchIn.flush();
+        } catch (Exception e) {
+            touchStop();
+        }
+    }
+
+    /** Traduce el evento de la app a eventos multitactiles de Linux para la pantalla tactil virtual. */
+    private static void touchFallback(int displayId, android.view.InputEvent ev) {
+        java.util.List<Integer> out = new java.util.ArrayList<>();
+        if (ev instanceof android.view.KeyEvent) {
+            android.view.KeyEvent k = (android.view.KeyEvent) ev;
+            int code = linuxKey(k.getKeyCode());
+            if (code < 0 || k.getRepeatCount() > 0) return;
+            if (!touchFor(displayId)) return;
+            add(out, 1, code, k.getAction() == android.view.KeyEvent.ACTION_DOWN ? 1 : 0);
+            add(out, 0, 0, 0);
+            touchEvents(out);
+            return;
+        }
+        if (!(ev instanceof android.view.MotionEvent)) return;
+        android.view.MotionEvent m = (android.view.MotionEvent) ev;
+        // Solo el dedo: raton y teclado fisicos ya van asociados a la pantalla por su cuenta.
+        if (!m.isFromSource(android.view.InputDevice.SOURCE_TOUCHSCREEN)) return;
+        int action = m.getActionMasked();
+        // El tamano de la pantalla solo se vuelve a mirar al empezar cada toque.
+        boolean fresh = action == android.view.MotionEvent.ACTION_DOWN || touchDisplay != displayId || touchIn == null;
+        if (fresh && !touchFor(displayId)) return;
+        int index = m.getActionIndex();
+        switch (action) {
+            case android.view.MotionEvent.ACTION_DOWN:
+            case android.view.MotionEvent.ACTION_POINTER_DOWN: {
+                int slot = m.getPointerId(index) % SLOTS;
+                add(out, 3, 47, slot);
+                add(out, 3, 57, trackingSeq++ & 0xFFFF);
+                add(out, 3, 53, clamp(m.getX(index), touchW));
+                add(out, 3, 54, clamp(m.getY(index), touchH));
+                if (action == android.view.MotionEvent.ACTION_DOWN) add(out, 1, 330, 1);
+                break;
+            }
+            case android.view.MotionEvent.ACTION_MOVE:
+                for (int i = 0; i < m.getPointerCount(); i++) {
+                    add(out, 3, 47, m.getPointerId(i) % SLOTS);
+                    add(out, 3, 53, clamp(m.getX(i), touchW));
+                    add(out, 3, 54, clamp(m.getY(i), touchH));
+                }
+                break;
+            case android.view.MotionEvent.ACTION_POINTER_UP:
+                add(out, 3, 47, m.getPointerId(index) % SLOTS);
+                add(out, 3, 57, -1);
+                break;
+            case android.view.MotionEvent.ACTION_UP:
+            case android.view.MotionEvent.ACTION_CANCEL:
+                for (int i = 0; i < m.getPointerCount(); i++) {
+                    add(out, 3, 47, m.getPointerId(i) % SLOTS);
+                    add(out, 3, 57, -1);
+                }
+                add(out, 1, 330, 0);
+                break;
+            default:
+                return;
+        }
+        add(out, 0, 0, 0);
+        touchEvents(out);
+    }
+
+    private static void add(java.util.List<Integer> out, int type, int code, int value) {
+        out.add(type);
+        out.add(code);
+        out.add(value);
+    }
+
+    private static int clamp(float v, int size) {
+        return Math.max(0, Math.min(size - 1, Math.round(v)));
     }
 
     private static void initInjector() throws Exception {
